@@ -1,12 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+import Link from 'next/link';
+import { supabase } from '@/lib/supabase';
 
 type CouponItem = {
   id: string;
@@ -18,7 +14,7 @@ type CouponItem = {
     name: string;
     area: string;
     genre: string;
-  };
+  } | null;
 };
 
 export default function CouponsPage() {
@@ -33,7 +29,7 @@ export default function CouponsPage() {
         .select('*, shops(name, area, genre)')
         .eq('is_active', true)
         .order('created_at', { ascending: false });
-      if (data) setCoupons(data as any);
+      if (data) setCoupons(data as CouponItem[]);
     };
     fetchCoupons();
   }, []);
@@ -45,11 +41,19 @@ export default function CouponsPage() {
 
   return (
     <div className="max-w-md mx-auto min-h-screen bg-slate-50 pb-24">
-      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10">
-        <h1 className="text-lg font-bold">地元クーポン・優待パスポート一覧</h1>
-        <p className="text-xs text-slate-300 mt-1">
-          電話なし・提示するだけで使える八千代・船橋の限定特典
-        </p>
+      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10 flex items-center justify-between">
+        <div>
+          <h1 className="text-base font-bold">地元クーポン・優待パスポート一覧</h1>
+          <p className="text-[11px] text-slate-300 mt-0.5">
+            電話なし・提示するだけで使える八千代・船橋の限定特典
+          </p>
+        </div>
+        <Link
+          href="/"
+          className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+        >
+          ← 戻る
+        </Link>
       </header>
 
       <div className="flex gap-2 p-3 bg-white border-b overflow-x-auto">
