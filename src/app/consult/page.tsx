@@ -84,6 +84,61 @@ export default function ConsultPage() {
     }
   }, [activeRequestId]);
 
+  // 同エリア×同ジャンルを最優先し、枠が余る場合のみ同エリア他店・他店舗で補完
+  const selectMatchedShops = async (
+    targetArea: string,
+    targetGenre: string,
+    limitCount: number
+  ): Promise<Shop[]> => {
+    const picked: Shop[] = [];
+    const pickedIds = new Set<string>();
+
+    const { data: exactShops } = await supabase
+      .from('shops')
+      .select('id, name, area, genre')
+      .eq('area', targetArea)
+      .eq('genre', targetGenre);
+
+    for (const s of (exactShops || []) as Shop[]) {
+      if (picked.length >= limitCount) break;
+      if (!pickedIds.has(s.id)) {
+        picked.push(s);
+        pickedIds.add(s.id);
+      }
+    }
+
+    if (picked.length < limitCount) {
+      const { data: areaShops } = await supabase
+        .from('shops')
+        .select('id, name, area, genre')
+        .eq('area', targetArea);
+
+      for (const s of (areaShops || []) as Shop[]) {
+        if (picked.length >= limitCount) break;
+        if (!pickedIds.has(s.id)) {
+          picked.push(s);
+          pickedIds.add(s.id);
+        }
+      }
+    }
+
+    if (picked.length < limitCount) {
+      const { data: allShops } = await supabase
+        .from('shops')
+        .select('id, name, area, genre');
+
+      for (const s of (allShops || []) as Shop[]) {
+        if (picked.length >= limitCount) break;
+        if (!pickedIds.has(s.id)) {
+          picked.push(s);
+          pickedIds.add(s.id);
+        }
+      }
+    }
+
+    return picked;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !message.trim()) return;
@@ -109,27 +164,12 @@ export default function ConsultPage() {
 
       if (reqError || !reqData) throw reqError;
 
-      // 対象エリア・ジャンルの店舗を優先して最大3社取得
-      let { data: matchedShops } = await supabase
-        .from('shops')
-        .select('id, name, area, genre')
-        .eq('area', area)
-        .limit(maxCompanies);
+      const shopsList = await selectMatchedShops(area, genre, maxCompanies);
 
-      if (!matchedShops || matchedShops.length === 0) {
-        const { data: fallbackShops } = await supabase
-          .from('shops')
-          .select('id, name, area, genre')
-          .limit(maxCompanies);
-        matchedShops = fallbackShops || [];
-      }
-
-      const shopsList = matchedShops as Shop[];
-
-      // 各社スロットの初期チャット＆CPL課金ログを起票
       for (let i = 0; i < shopsList.length; i++) {
         const shop = shopsList[i];
         const slotNum = i + 1;
+        const isGenreMatch = shop.genre === genre;
 
         await supabase.from('consultation_chats').insert([
           {
@@ -140,7 +180,9 @@ export default function ConsultPage() {
             sender_type: 'system',
             body: `【${
               mode === 'compare' ? '3社比較・本相談' : '気軽にライト相談'
-            }】${shop.name}（候補${slotNum}）とチャットが接続されました。電話番号は公開されません。`,
+            }】${shop.name}（候補${slotNum}${
+              isGenreMatch ? `・${genre}一致` : `・${shop.genre}補完`
+            }）と接続されました。電話番号は非公開です。`,
           },
           {
             request_id: reqData.id,
@@ -192,7 +234,6 @@ export default function ConsultPage() {
       body: replyText.trim(),
     });
 
-    // ライト相談で店舗が初回返信した場合、CPLステータスをbillableに更新
     if (sender === 'company' && target.shop_id) {
       await supabase
         .from('cpl_billing_logs')
@@ -227,12 +268,20 @@ export default function ConsultPage() {
             営業電話ゼロ・地元優良店最大3社と並行チャット
           </p>
         </div>
-        <Link
-          href="/"
-          className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
-        >
-          ← トップへ
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/billing"
+            className="text-[11px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-2.5 py-1.5 rounded-full font-semibold"
+          >
+            CPL管理
+          </Link>
+          <Link
+            href="/"
+            className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+          >
+            ← トップへ
+          </Link>
+        </div>
       </header>
 
       {/* 2ボタン相談フォーム */}
@@ -396,13 +445,13 @@ export default function ConsultPage() {
               >
                 {requests.map((r) => (
                   <option key={r.id} value={r.id}>
-                    [{r.consultation_mode === 'compare' ? '3社比較' : '気軽相談'}] {r.title}
+                    [{r.consultation_mode === 'compare' ? '3社比較' : '気軽相談'}]{' '}
+                    {r.title}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* 候補1〜3の切り替えタブ */}
             {slots.length > 0 ? (
               <>
                 <div className="grid grid-cols-3 border-b bg-slate-50">
@@ -425,7 +474,6 @@ export default function ConsultPage() {
                   ))}
                 </div>
 
-                {/* チャットタイムライン */}
                 <div className="p-3.5 space-y-3 max-h-80 overflow-y-auto bg-slate-50/50">
                   {currentSlotMessages.map((msg) => {
                     if (msg.sender_type === 'system') {
@@ -463,7 +511,6 @@ export default function ConsultPage() {
                   })}
                 </div>
 
-                {/* メッセージ入力欄 */}
                 <div className="p-3 border-t bg-white space-y-2">
                   <div className="flex gap-2">
                     <input
