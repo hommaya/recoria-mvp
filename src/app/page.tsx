@@ -159,7 +159,41 @@ export default function VoteAndQuizPage() {
           </Link>
         </div>
       </header>
+<Link
+            href="/tours"
+            className="rounded-full bg-slate-900 px-3 py-1 font-semibold text-white"
+          >
+            SHOP TOUR
+          </Link>
+        </div>
+      </header>
 
+      {/* ▼ ここ（</header> と <div className="space-y-4 p-4"> の間）に貼り付け ▼ */}
+      <nav className="px-4 pt-3">
+        <div className="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm flex items-center justify-between gap-2">
+          <Link
+            href="/consult"
+            className="flex-1 text-center py-2 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold transition"
+          >
+            💬 相談・3社比較
+          </Link>
+          <Link
+            href="/coupons"
+            className="flex-1 text-center py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold transition"
+          >
+            🎟️ クーポン
+          </Link>
+          <Link
+            href="/admin/billing"
+            className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+          >
+            CPL管理
+          </Link>
+        </div>
+      </nav>
+      {/* ▲ ここまで貼り付け ▲ */}
+
+      <div className="space-y-4 p-4">
       <div className="space-y-4 p-4">
         {/* 店舗カード */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
