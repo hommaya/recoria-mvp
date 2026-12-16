@@ -159,17 +159,9 @@ export default function VoteAndQuizPage() {
           </Link>
         </div>
       </header>
-<Link
-            href="/tours"
-            className="rounded-full bg-slate-900 px-3 py-1 font-semibold text-white"
-          >
-            SHOP TOUR
-          </Link>
-        </div>
-      </header>
 
-      {/* ▼ ここ（</header> と <div className="space-y-4 p-4"> の間）に貼り付け ▼ */}
-     <nav className="px-4 pt-3">
+      {/* 主要機能へのナビゲーション導線 */}
+      <nav className="px-4 pt-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm flex items-center justify-between gap-1.5">
           <Link
             href="/consult"
@@ -221,38 +213,38 @@ export default function VoteAndQuizPage() {
           <p className="text-xs font-bold text-amber-600">ご当地クイズ（10秒で回答）</p>
           <p className="mt-1 text-sm font-semibold">{currentShop.quiz_question}</p>
           <div className="mt-3 space-y-2">
-           {(() => {
-            const options: string[] = Array.isArray(currentShop.quiz_options)
-              ? currentShop.quiz_options
-              : typeof currentShop.quiz_options === 'string'
-                ? (() => {
-                    try {
-                      const parsed = JSON.parse(currentShop.quiz_options);
-                      return Array.isArray(parsed) ? parsed : [];
-                    } catch {
-                      return [];
-                    }
-                  })()
-                : [];
+            {(() => {
+              const options: string[] = Array.isArray(currentShop.quiz_options)
+                ? currentShop.quiz_options
+                : typeof currentShop.quiz_options === "string"
+                  ? (() => {
+                      try {
+                        const parsed = JSON.parse(currentShop.quiz_options);
+                        return Array.isArray(parsed) ? parsed : [];
+                      } catch {
+                        return [];
+                      }
+                    })()
+                  : [];
 
-            return options.map((opt: string, idx: number) => {
-              const isPicked = selectedQuiz === idx;
-              return (
-                <button
-                  key={`${opt}-${idx}`}
-                  type="button"
-                  onClick={() => setSelectedQuiz(idx)}
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left text-sm transition ${
-                    isPicked
-                      ? 'border-teal-600 bg-teal-50 font-semibold text-teal-900'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  {opt}
-                </button>
-              );
-            });
-          })()}
+              return options.map((opt: string, idx: number) => {
+                const isPicked = selectedQuiz === idx;
+                return (
+                  <button
+                    key={`${opt}-${idx}`}
+                    type="button"
+                    onClick={() => setSelectedQuiz(idx)}
+                    className={`w-full rounded-xl border px-3 py-2.5 text-left text-sm transition ${
+                      isPicked
+                        ? "border-teal-600 bg-teal-50 font-semibold text-teal-900"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                );
+              });
+            })()}
           </div>
           {selectedQuiz !== null && (
             <div className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
