@@ -189,6 +189,22 @@ export default function VoteAndQuizPage() {
           >
             CPL管理
           </Link>
+          <Link
+            href="/admin/billing"
+            className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+          >
+            CPL管理
+          </Link>
+          {/* ▼ ここ（191行目と192行目の間）に追加 ▼ */}
+          <Link
+            href="/shop/dashboard"
+            className="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition"
+          >
+            店舗管理
+          </Link>
+          {/* ▲ ここまで ▲ */}
+        </div>
+      </nav>
         </div>
       </nav>
       {/* ▲ ここまで貼り付け ▲ */}
