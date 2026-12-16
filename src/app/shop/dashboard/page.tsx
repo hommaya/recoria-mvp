@@ -1,0 +1,478 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { supabase } from '@/lib/supabase';
+
+type Shop = {
+  id: string;
+  name: string;
+  area: string;
+  genre?: string;
+  category?: string;
+};
+
+type ShopStats = {
+  shop_id: string;
+  total_votes: number;
+  request_count: number;
+  barrier_interior_count: number;
+  barrier_price_count: number;
+  barrier_hard_sell_count: number;
+  barrier_just_looking_count: number;
+};
+
+type ChatMessage = {
+  id: string;
+  request_id: string;
+  shop_id: string | null;
+  company_name: string;
+  slot_number: number;
+  sender_type: 'user' | 'company' | 'system';
+  body: string;
+  created_at: string;
+};
+
+type ConsultationRequest = {
+  id: string;
+  consultation_mode: 'light' | 'compare';
+  area: string;
+  genre: string;
+  title: string;
+  message: string;
+  contact_name: string | null;
+  created_at: string;
+};
+
+type BillingLog = {
+  id: string;
+  request_id: string;
+  consultation_mode: 'light' | 'compare';
+  billable_event: string;
+  unit_price_jpy: number;
+  billing_status: 'pending' | 'billable' | 'waived' | 'invoiced';
+  created_at: string;
+};
+
+export default function ShopDashboardPage() {
+  const [shops, setShops] = useState<Shop[]>([]);
+  const [selectedShopId, setSelectedShopId] = useState<string>('');
+  const [stats, setStats] = useState<ShopStats | null>(null);
+  const [requestsMap, setRequestsMap] = useState<Record<string, ConsultationRequest>>({});
+  const [shopChats, setShopChats] = useState<ChatMessage[]>([]);
+  const [activeRequestId, setActiveRequestId] = useState<string>('');
+  const [replyBody, setReplyBody] = useState('');
+  const [sending, setSending] = useState(false);
+  const [billingLogs, setBillingLogs] = useState<BillingLog[]>([]);
+  const [activeTab, setActiveTab] = useState<'chat' | 'insights' | 'billing'>('chat');
+
+  useEffect(() => {
+    const initShops = async () => {
+      const { data } = await supabase
+        .from('shops')
+        .select('id, name, area, genre, category')
+        .order('created_at', { ascending: true });
+      if (data && data.length > 0) {
+        const list = data as Shop[];
+        setShops(list);
+        setSelectedShopId(list[0].id);
+      }
+    };
+    initShops();
+  }, []);
+
+  const loadShopData = async (shopId: string) => {
+    if (!shopId) return;
+
+    // 1. 自店舗の未入店理由統計
+    const { data: statsData } = await supabase
+      .from('shop_stats')
+      .select('*')
+      .eq('shop_id', shopId)
+      .maybeSingle();
+    setStats((statsData as ShopStats) || null);
+
+    // 2. 自店舗宛てのチャット履歴
+    const { data: chatData } = await supabase
+      .from('consultation_chats')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: true });
+
+    const msgs = (chatData || []) as ChatMessage[];
+    setShopChats(msgs);
+
+    const reqIds = Array.from(new Set(msgs.map((m) => m.request_id)));
+    if (reqIds.length > 0) {
+      const { data: reqData } = await supabase
+        .from('consultation_requests')
+        .select('*')
+        .in('id', reqIds)
+        .order('created_at', { ascending: false });
+
+      const map: Record<string, ConsultationRequest> = {};
+      ((reqData || []) as ConsultationRequest[]).forEach((r) => {
+        map[r.id] = r;
+      });
+      setRequestsMap(map);
+
+      if (!activeRequestId || !reqIds.includes(activeRequestId)) {
+        setActiveRequestId(reqIds[0]);
+      }
+    } else {
+      setRequestsMap({});
+      setActiveRequestId('');
+    }
+
+    // 3. 自店舗のCPL課金明細
+    const { data: billData } = await supabase
+      .from('cpl_billing_logs')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false });
+    setBillingLogs((billData || []) as BillingLog[]);
+  };
+
+  useEffect(() => {
+    if (selectedShopId) {
+      setActiveRequestId('');
+      loadShopData(selectedShopId);
+    }
+  }, [selectedShopId]);
+
+  const handleShopReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedShopId || !activeRequestId || !replyBody.trim()) return;
+    setSending(true);
+
+    try {
+      const currentShop = shops.find((s) => s.id === selectedShopId);
+      const threadMsgs = shopChats.filter((m) => m.request_id === activeRequestId);
+      const slotNum = threadMsgs[0]?.slot_number || 1;
+
+      await supabase.from('consultation_chats').insert({
+        request_id: activeRequestId,
+        shop_id: selectedShopId,
+        company_name: currentShop?.name || '加盟店',
+        slot_number: slotNum,
+        sender_type: 'company',
+        body: replyBody.trim(),
+      });
+
+      // 初回返信時にライト相談のCPL課金を確定（billable）へ更新
+      await supabase
+        .from('cpl_billing_logs')
+        .update({ billing_status: 'billable' })
+        .eq('request_id', activeRequestId)
+        .eq('shop_id', selectedShopId)
+        .eq('billing_status', 'pending');
+
+      setReplyBody('');
+      await loadShopData(selectedShopId);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const currentShop = shops.find((s) => s.id === selectedShopId);
+  const requestIds = Object.keys(requestsMap);
+  const currentThreadMessages = shopChats.filter(
+    (m) => m.request_id === activeRequestId
+  );
+
+  const totalVotes = Math.max(stats?.total_votes ?? 0, 1);
+  const barrierMetrics = [
+    { label: '中の様子が外から見えない', count: stats?.barrier_interior_count ?? 0 },
+    { label: '料金の目安がわからない', count: stats?.barrier_price_count ?? 0 },
+    { label: '強引な営業をされそう', count: stats?.barrier_hard_sell_count ?? 0 },
+    { label: '見るだけでもいいか不明', count: stats?.barrier_just_looking_count ?? 0 },
+  ];
+
+  const confirmedBillingTotal = billingLogs
+    .filter((b) => b.billing_status === 'billable' || b.billing_status === 'invoiced')
+    .reduce((sum, b) => sum + (b.unit_price_jpy || 0), 0);
+
+  return (
+    <div className="max-w-2xl mx-auto min-h-screen bg-slate-50 pb-24">
+      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10">
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-bold tracking-wider text-teal-400">
+              RECORIA FOR BUSINESS
+            </span>
+            <h1 className="text-base font-bold">加盟店管理ダッシュボード</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/consult"
+              className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+            >
+              ユーザー画面
+            </Link>
+            <Link
+              href="/"
+              className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+            >
+              ← トップ
+            </Link>
+          </div>
+        </div>
+
+        {/* 店舗切り替えセレクター（デモ・複数店舗管理用） */}
+        <div className="mt-3 bg-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
+            操作中の店舗：
+          </span>
+          <select
+            value={selectedShopId}
+            onChange={(e) => setSelectedShopId(e.target.value)}
+            className="flex-1 text-xs p-1.5 rounded-lg bg-slate-900 text-white border border-slate-700 font-bold"
+          >
+            {shops.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}（{s.area}・{s.genre || s.category || '店舗'}）
+              </option>
+            ))}
+          </select>
+        </div>
+      </header>
+
+      {/* サマリーカード */}
+      <section className="p-4 grid grid-cols-3 gap-2.5">
+        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+          <p className="text-[10px] font-bold text-slate-500">受信中の相談案件</p>
+          <p className="text-lg font-extrabold text-slate-900 mt-0.5">
+            {requestIds.length}件
+          </p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+          <p className="text-[10px] font-bold text-slate-500">地元本音投票 / 動画希望</p>
+          <p className="text-lg font-extrabold text-teal-700 mt-0.5">
+            {stats?.total_votes ?? 0}票 / {stats?.request_count ?? 0}件
+          </p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+          <p className="text-[10px] font-bold text-slate-500">今月のCPL確定額</p>
+          <p className="text-lg font-extrabold text-amber-700 mt-0.5">
+            ¥{confirmedBillingTotal.toLocaleString()}
+          </p>
+        </div>
+      </section>
+
+      {/* 機能切り替えタブ */}
+      <div className="px-4 pb-3">
+        <div className="grid grid-cols-3 bg-slate-200/80 p-1 rounded-xl text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setActiveTab('chat')}
+            className={`py-2 rounded-lg transition ${
+              activeTab === 'chat'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600'
+            }`}
+          >
+            💬 相談チャット ({requestIds.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('insights')}
+            className={`py-2 rounded-lg transition ${
+              activeTab === 'insights'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600'
+            }`}
+          >
+            📊 未入店理由分析
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('billing')}
+            className={`py-2 rounded-lg transition ${
+              activeTab === 'billing'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600'
+            }`}
+          >
+            💴 CPL課金明細
+          </button>
+        </div>
+      </div>
+
+      {/* タブ1：相談チャット返信 */}
+      {activeTab === 'chat' && (
+        <section className="px-4 space-y-3">
+          {requestIds.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              {currentShop?.name} 宛ての相談はまだ届いていません。
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-3 bg-slate-100 border-b">
+                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                  対応する相談案件を選択
+                </label>
+                <select
+                  value={activeRequestId}
+                  onChange={(e) => setActiveRequestId(e.target.value)}
+                  className="w-full text-xs p-2 rounded-lg border bg-white font-bold"
+                >
+                  {requestIds.map((reqId) => {
+                    const req = requestsMap[reqId];
+                    return (
+                      <option key={reqId} value={reqId}>
+                        [{req?.consultation_mode === 'compare' ? '3社比較' : '気軽相談'}]{' '}
+                        {req?.title || '無題の相談'}（{req?.contact_name || '匿名'}）
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="p-4 space-y-3 max-h-80 overflow-y-auto bg-slate-50/60">
+                {currentThreadMessages.map((msg) => {
+                  if (msg.sender_type === 'system') {
+                    return (
+                      <div
+                        key={msg.id}
+                        className="text-[11px] text-center text-slate-500 bg-slate-200/70 rounded-lg py-1.5 px-3"
+                      >
+                        {msg.body}
+                      </div>
+                    );
+                  }
+                  const isShop = msg.sender_type === 'company';
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${
+                        isShop ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      <span className="text-[10px] text-slate-400 mb-0.5">
+                        {isShop ? `${currentShop?.name}（自店）` : '相談ユーザー（匿名）'}
+                      </span>
+                      <div
+                        className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs whitespace-pre-wrap leading-relaxed ${
+                          isShop
+                            ? 'bg-slate-900 text-white rounded-br-sm'
+                            : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm shadow-sm'
+                        }`}
+                      >
+                        {msg.body}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleShopReply} className="p-3 border-t bg-white flex gap-2">
+                <input
+                  type="text"
+                  placeholder="お客様へ丁寧な査定目安・案内を返信..."
+                  value={replyBody}
+                  onChange={(e) => setReplyBody(e.target.value)}
+                  className="flex-1 text-xs p-2.5 rounded-lg border"
+                />
+                <button
+                  type="submit"
+                  disabled={sending}
+                  className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-4 rounded-lg"
+                >
+                  {sending ? '送信中' : '店舗として返信'}
+                </button>
+              </form>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* タブ2：未入店理由データ分析 */}
+      {activeTab === 'insights' && (
+        <section className="px-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                地元住民が「まだ入店していない理由」レポート
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                前を通る見込み客が感じている心理的ハードルの集計結果です。
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {barrierMetrics.map((m) => {
+                const pct = stats?.total_votes
+                  ? Math.round((m.count / totalVotes) * 100)
+                  : 0;
+                return (
+                  <div key={m.label} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold text-slate-700">{m.label}</span>
+                      <span className="font-bold text-slate-900">
+                        {m.count}票 ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-teal-600 rounded-full"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+              <p className="font-bold">💡 集客改善アクション提案</p>
+              <p className="mt-1 leading-relaxed">
+                「中の様子が見えない」「料金の目安が不明」の比率が高い場合、30秒の店内紹介動画と「見るだけOKパスポート」を有効化すると来店転換率が大幅に向上します。
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* タブ3：自店舗のCPL課金明細 */}
+      {activeTab === 'billing' && (
+        <section className="px-4 space-y-2.5">
+          {billingLogs.length === 0 ? (
+            <div className="bg-white rounded-2xl border p-6 text-center text-xs text-slate-500">
+              課金レコードはまだありません。
+            </div>
+          ) : (
+            billingLogs.map((b) => (
+              <div
+                key={b.id}
+                className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      b.consultation_mode === 'compare'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-teal-100 text-teal-800'
+                    }`}
+                  >
+                    {b.consultation_mode === 'compare' ? '3社比較リード' : '気軽相談リード'}
+                  </span>
+                  <p className="text-xs font-bold text-slate-800 mt-1">
+                    課金条件: {b.billable_event}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-extrabold text-slate-900">
+                    ¥{(b.unit_price_jpy || 0).toLocaleString()}
+                  </p>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    ステータス: {b.billing_status}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
