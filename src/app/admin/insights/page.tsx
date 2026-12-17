@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import AuthGuard from '@/components/AuthGuard';
 
 type ShopItem = {
   id: string;
@@ -215,211 +216,213 @@ export default function InsightsAdminPage() {
   }, [filteredRows, selectedIndustry]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl bg-[#F7F5F0] pb-24 text-[#2B2B28]">
-      {/* ヘッダー */}
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
-        <div>
-          <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
-            RECORIA B2B INTELLIGENCE
-          </span>
-          <h1 className="text-sm font-bold text-[#2B2B28]">
-            未入店理由データベース・営業提案レポート
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin/billing"
-            className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
-          >
-            CPL管理
-          </Link>
-          <Link
-            href="/"
-            className="rounded-md bg-[#244B3E] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
-          >
-            ← トップへ
-          </Link>
-        </div>
-      </header>
-
-      {/* エリア・業種フィルター */}
-      <section className="p-4">
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E6E1D6] bg-white p-4 sm:grid-cols-2">
+    <AuthGuard>
+      <main className="mx-auto min-h-screen max-w-4xl bg-[#F7F5F0] pb-24 text-[#2B2B28]">
+        {/* ヘッダー */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#6B6A64]">
-              対象エリアで絞り込み
-            </label>
-            <select
-              value={selectedArea}
-              onChange={(e) => setSelectedArea(e.target.value)}
-              className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
-            >
-              {areaOptions.map((a) => (
-                <option key={a} value={a}>
-                  {a === 'ALL' ? 'すべてのエリア' : a}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#6B6A64]">
-              対象業種で絞り込み
-            </label>
-            <select
-              value={selectedIndustry}
-              onChange={(e) => setSelectedIndustry(e.target.value)}
-              className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
-            >
-              {industryOptions.map((ind) => (
-                <option key={ind} value={ind}>
-                  {ind === 'ALL' ? 'すべての業種' : ind}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </section>
-
-      {/* サマリーKPI */}
-      <section className="grid grid-cols-3 gap-3 px-4">
-        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
-          <p className="text-[11px] font-medium text-[#6B6A64]">集計対象店舗数</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[#2B2B28]">
-            {summary.shopCount}店舗
-          </p>
-          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
-            {selectedArea === 'ALL' ? '全エリア' : selectedArea}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
-          <p className="text-[11px] font-medium text-[#6B6A64]">累計本音投票数</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[#244B3E]">
-            {summary.totalVotes.toLocaleString()}票
-          </p>
-          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
-            住民アンケート集計
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
-          <p className="text-[11px] font-medium text-[#6B6A64]">逆指名動画リクエスト</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-[#B86B43]">
-            {summary.totalRequests.toLocaleString()}件
-          </p>
-          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
-            来店意欲の高い見込み客
-          </p>
-        </div>
-      </section>
-
-      {/* 未入店理由の内訳＆コンサル提案 */}
-      <section className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
-        <div className="space-y-3 rounded-xl border border-[#E6E1D6] bg-white p-4">
-          <h2 className="text-sm font-bold text-[#2B2B28]">
-            未入店ハードル構成比（集計ベース）
-          </h2>
-          <div className="space-y-2.5">
-            {summary.breakdown.map((item) => (
-              <div key={item.key} className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-[#2B2B28]">{item.label}</span>
-                  <span className="font-bold tabular-nums text-[#2B2B28]">
-                    {item.count}件 ({item.pct}%)
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFECE5]">
-                  <div
-                    className="h-full rounded-full bg-[#244B3E] transition-all"
-                    style={{ width: `${item.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col justify-between space-y-3 rounded-xl border border-[#E6E1D6] bg-white p-4">
-          <div>
-            <span className="inline-block rounded-md bg-[#FBF1EC] px-2 py-0.5 text-[10px] font-medium text-[#B86B43]">
-              B2B 営業トーク・改善提案
+            <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
+              RECORIA B2B INTELLIGENCE
             </span>
-            <h2 className="mt-2 text-sm font-bold text-[#2B2B28]">
-              最優先改善テーマ：{summary.proposal.label}
-            </h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#6B6A64]">
-              {summary.proposal.recommendation}
+            <h1 className="text-sm font-bold text-[#2B2B28]">
+              未入店理由データベース・営業提案レポート
+            </h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/admin/billing"
+              className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
+            >
+              CPL管理
+            </Link>
+            <Link
+              href="/"
+              className="rounded-md bg-[#244B3E] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+            >
+              ← トップへ
+            </Link>
+          </div>
+        </header>
+
+        {/* エリア・業種フィルター */}
+        <section className="p-4">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E6E1D6] bg-white p-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#6B6A64]">
+                対象エリアで絞り込み
+              </label>
+              <select
+                value={selectedArea}
+                onChange={(e) => setSelectedArea(e.target.value)}
+                className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
+              >
+                {areaOptions.map((a) => (
+                  <option key={a} value={a}>
+                    {a === 'ALL' ? 'すべてのエリア' : a}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#6B6A64]">
+                対象業種で絞り込み
+              </label>
+              <select
+                value={selectedIndustry}
+                onChange={(e) => setSelectedIndustry(e.target.value)}
+                className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
+              >
+                {industryOptions.map((ind) => (
+                  <option key={ind} value={ind}>
+                    {ind === 'ALL' ? 'すべての業種' : ind}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </section>
+
+        {/* サマリーKPI */}
+        <section className="grid grid-cols-3 gap-3 px-4">
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+            <p className="text-[11px] font-medium text-[#6B6A64]">集計対象店舗数</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#2B2B28]">
+              {summary.shopCount}店舗
+            </p>
+            <p className="mt-0.5 text-[10px] text-[#6B6A64]">
+              {selectedArea === 'ALL' ? '全エリア' : selectedArea}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#C9D6CE] bg-[#EDF2EF] p-3 text-xs text-[#2B2B28]">
-            <p className="font-bold text-[#244B3E]">商談活用メモ</p>
-            <p className="mt-1 leading-relaxed text-[#47534E]">
-              「なぜ前を通るのにまだ入らないのか」を数値で見せることで、単なる広告枠ではなく来店障壁の解消・リード獲得（CPL）提案につなげられます。
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+            <p className="text-[11px] font-medium text-[#6B6A64]">累計本音投票数</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#244B3E]">
+              {summary.totalVotes.toLocaleString()}票
+            </p>
+            <p className="mt-0.5 text-[10px] text-[#6B6A64]">
+              住民アンケート集計
             </p>
           </div>
-        </div>
-      </section>
 
-      {/* 店舗別データ一覧 */}
-      <section className="px-4">
-        <div className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
-          <div className="flex items-center justify-between border-b border-[#E6E1D6] bg-[#FAF8F5] p-4">
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+            <p className="text-[11px] font-medium text-[#6B6A64]">逆指名動画リクエスト</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#B86B43]">
+              {summary.totalRequests.toLocaleString()}件
+            </p>
+            <p className="mt-0.5 text-[10px] text-[#6B6A64]">
+              来店意欲の高い見込み客
+            </p>
+          </div>
+        </section>
+
+        {/* 未入店理由の内訳＆コンサル提案 */}
+        <section className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
+          <div className="space-y-3 rounded-xl border border-[#E6E1D6] bg-white p-4">
             <h2 className="text-sm font-bold text-[#2B2B28]">
-              店舗別 未入店理由＆逆指名リクエスト一覧
+              未入店ハードル構成比（集計ベース）
             </h2>
-            <span className="text-xs text-[#6B6A64] tabular-nums">
-              {filteredRows.length}件表示
-            </span>
+            <div className="space-y-2.5">
+              {summary.breakdown.map((item) => (
+                <div key={item.key} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-medium text-[#2B2B28]">{item.label}</span>
+                    <span className="font-bold tabular-nums text-[#2B2B28]">
+                      {item.count}件 ({item.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFECE5]">
+                    <div
+                      className="h-full rounded-full bg-[#244B3E] transition-all"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          {loading ? (
-            <div className="p-6 text-center text-xs text-[#6B6A64]">
-              集計データを読み込み中...
+          <div className="flex flex-col justify-between space-y-3 rounded-xl border border-[#E6E1D6] bg-white p-4">
+            <div>
+              <span className="inline-block rounded-md bg-[#FBF1EC] px-2 py-0.5 text-[10px] font-medium text-[#B86B43]">
+                B2B 営業トーク・改善提案
+              </span>
+              <h2 className="mt-2 text-sm font-bold text-[#2B2B28]">
+                最優先改善テーマ：{summary.proposal.label}
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-[#6B6A64]">
+                {summary.proposal.recommendation}
+              </p>
             </div>
-          ) : filteredRows.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#6B6A64]">
-              条件に一致する店舗データがありません。
+
+            <div className="rounded-lg border border-[#C9D6CE] bg-[#EDF2EF] p-3 text-xs text-[#2B2B28]">
+              <p className="font-bold text-[#244B3E]">商談活用メモ</p>
+              <p className="mt-1 leading-relaxed text-[#47534E]">
+                「なぜ前を通るのにまだ入らないのか」を数値で見せることで、単なる広告枠ではなく来店障壁の解消・リード獲得（CPL）提案につなげられます。
+              </p>
             </div>
-          ) : (
-            <div className="divide-y divide-[#EFECE5]">
-              {filteredRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-[#2B2B28]">
-                        {row.name}
+          </div>
+        </section>
+
+        {/* 店舗別データ一覧 */}
+        <section className="px-4">
+          <div className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
+            <div className="flex items-center justify-between border-b border-[#E6E1D6] bg-[#FAF8F5] p-4">
+              <h2 className="text-sm font-bold text-[#2B2B28]">
+                店舗別 未入店理由＆逆指名リクエスト一覧
+              </h2>
+              <span className="text-xs text-[#6B6A64] tabular-nums">
+                {filteredRows.length}件表示
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="p-6 text-center text-xs text-[#6B6A64]">
+                集計データを読み込み中...
+              </div>
+            ) : filteredRows.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#6B6A64]">
+                条件に一致する店舗データがありません。
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EFECE5]">
+                {filteredRows.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#2B2B28]">
+                          {row.name}
+                        </span>
+                        <span className="rounded-md bg-[#FAF8F5] px-2 py-0.5 text-[11px] font-medium text-[#6B6A64] border border-[#E6E1D6]">
+                          {row.area}・{row.industry}
+                        </span>
+                        <span className="rounded-md bg-[#EDF2EF] px-2 py-0.5 text-[11px] font-medium text-[#244B3E]">
+                          主因: {row.topBarrierLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#6B6A64]">
+                        {row.recommendation}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center justify-between gap-2 text-right sm:flex-col sm:items-end sm:gap-1">
+                      <span className="text-xs font-bold tabular-nums text-[#2B2B28]">
+                        投票 {row.totalVotes}票
                       </span>
-                      <span className="rounded-md bg-[#FAF8F5] px-2 py-0.5 text-[11px] font-medium text-[#6B6A64] border border-[#E6E1D6]">
-                        {row.area}・{row.industry}
-                      </span>
-                      <span className="rounded-md bg-[#EDF2EF] px-2 py-0.5 text-[11px] font-medium text-[#244B3E]">
-                        主因: {row.topBarrierLabel}
+                      <span className="text-xs font-bold tabular-nums text-[#B86B43]">
+                        動画希望 {row.requestCount}件
                       </span>
                     </div>
-                    <p className="text-xs leading-relaxed text-[#6B6A64]">
-                      {row.recommendation}
-                    </p>
                   </div>
-
-                  <div className="flex shrink-0 items-center justify-between gap-2 text-right sm:flex-col sm:items-end sm:gap-1">
-                    <span className="text-xs font-bold tabular-nums text-[#2B2B28]">
-                      投票 {row.totalVotes}票
-                    </span>
-                    <span className="text-xs font-bold tabular-nums text-[#B86B43]">
-                      動画希望 {row.requestCount}件
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-    </main>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+    </AuthGuard>
   );
 }
