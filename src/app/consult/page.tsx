@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 
+const STORAGE_BUCKET = 'consultation-images';
+
 type Shop = {
   id: string;
   name: string;
@@ -96,8 +98,8 @@ const DETAIL_FIELDS: Record<string, DetailField[]> = {
   ],
 };
 
-// 画像を軽量なJPEG DataURLにリサイズ・圧縮するヘルパー
-async function compressImageToDataUrl(file: File): Promise<string> {
+// 画像を軽量なJPEG Blobにリサイズ・圧縮するヘルパー
+async function compressImageToBlob(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
@@ -105,7 +107,7 @@ async function compressImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('画像データの解析に失敗しました'));
       img.onload = () => {
-        const MAX_SIZE = 900;
+        const MAX_SIZE = 1200;
         let { width, height } = img;
         if (width > MAX_SIZE || height > MAX_SIZE) {
           if (width >= height) {
@@ -125,7 +127,17 @@ async function compressImageToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('画像の圧縮に失敗しました'));
+              return;
+            }
+            resolve(blob);
+          },
+          'image/jpeg',
+          0.8
+        );
       };
       img.src = reader.result as string;
     };
@@ -133,21 +145,52 @@ async function compressImageToDataUrl(file: File): Promise<string> {
   });
 }
 
-// メッセージ本文から埋め込み画像を抽出して表示するコンポーネント
+// 圧縮した画像を Supabase Storage にアップロードして公開URLを返す
+async function uploadImageToStorage(file: File): Promise<string> {
+  const blob = await compressImageToBlob(file);
+  const randomSuffix = Math.random().toString(36).slice(2, 10);
+  const filePath = `consult/${Date.now()}-${randomSuffix}.jpg`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, blob, {
+      contentType: 'image/jpeg',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw uploadError;
+  }
+
+  const { data } = supabase.storage
+    .from(STORAGE_BUCKET)
+    .getPublicUrl(filePath);
+
+  return data.publicUrl;
+}
+
+// メッセージ本文から埋め込み画像（Storage URL と旧 DataURL 両対応）を抽出して表示
 function MessageBody({ body }: { body: string }) {
-  const parts = body.split(/(\[\[IMAGE:data:image\/[^\]]+\]\])/g);
+  const parts = body.split(/(\[\[IMAGE:[^\]]+\]\])/g);
   return (
     <div className="space-y-2">
       {parts.map((part, idx) => {
-        const match = part.match(/^\[\[IMAGE:(data:image\/[^\]]+)\]\]$/);
+        const match = part.match(/^\[\[IMAGE:([^\]]+)\]\]$/);
         if (match) {
           return (
-            <img
+            <a
               key={idx}
-              src={match[1]}
-              alt="添付写真"
-              className="max-h-56 w-auto rounded-lg border border-black/10 object-cover"
-            />
+              href={match[1]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block"
+            >
+              <img
+                src={match[1]}
+                alt="添付写真"
+                className="max-h-56 w-auto rounded-lg border border-black/10 object-cover"
+              />
+            </a>
           );
         }
         if (!part.trim()) return null;
@@ -179,6 +222,7 @@ export default function ConsultPage() {
   const [message, setMessage] = useState('');
   const [detailAnswers, setDetailAnswers] = useState<Record<string, string>>({});
   const [consultImages, setConsultImages] = useState<string[]>([]);
+  const [uploadingConsultImage, setUploadingConsultImage] = useState(false);
   const [contactName, setContactName] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -189,6 +233,7 @@ export default function ConsultPage() {
   const [activeSlot, setActiveSlot] = useState<number>(1);
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
+  const [uploadingReplyImage, setUploadingReplyImage] = useState(false);
 
   // ジャンル変更時にタイトル候補と詳細回答をリセット
   const handleGenreChange = (nextGenre: string) => {
@@ -233,36 +278,44 @@ export default function ConsultPage() {
     }
   }, [activeRequestId]);
 
-  // 写真添付ハンドラ（相談フォーム用）
+  // 写真添付ハンドラ（相談フォーム用：Supabase Storage へアップロード）
   const handleConsultImageChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+
+    setUploadingConsultImage(true);
     try {
       const remaining = Math.max(0, 3 - consultImages.length);
       const targets = files.slice(0, remaining);
-      const compressed = await Promise.all(targets.map(compressImageToDataUrl));
-      setConsultImages((prev) => [...prev, ...compressed]);
-    } catch {
-      alert('画像の処理に失敗しました。別の画像をお試しください。');
+      const uploadedUrls = await Promise.all(targets.map(uploadImageToStorage));
+      setConsultImages((prev) => [...prev, ...uploadedUrls]);
+    } catch (err) {
+      console.error(err);
+      alert('画像のアップロードに失敗しました。Storageの設定または通信環境をご確認ください。');
     } finally {
+      setUploadingConsultImage(false);
       e.target.value = '';
     }
   };
 
-  // 写真添付ハンドラ（チャット用）
+  // 写真添付ハンドラ（チャット用：Supabase Storage へアップロード）
   const handleReplyImageChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setUploadingReplyImage(true);
     try {
-      const compressed = await compressImageToDataUrl(file);
-      setReplyImage(compressed);
-    } catch {
-      alert('画像の処理に失敗しました。');
+      const uploadedUrl = await uploadImageToStorage(file);
+      setReplyImage(uploadedUrl);
+    } catch (err) {
+      console.error(err);
+      alert('画像のアップロードに失敗しました。');
     } finally {
+      setUploadingReplyImage(false);
       e.target.value = '';
     }
   };
@@ -735,18 +788,23 @@ export default function ConsultPage() {
               />
             </div>
 
-            {/* 写真添付 */}
+            {/* 写真添付（Supabase Storageアップロード） */}
             <div>
               <label className="mb-1.5 block text-[11px] font-medium text-[#6B6A64]">
                 写真を添付（最大3枚・任意）
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="cursor-pointer rounded-lg border border-dashed border-[#244B3E] bg-[#EDF2EF]/60 px-3 py-2 text-xs font-medium text-[#244B3E] transition-colors hover:bg-[#EDF2EF]">
-                  写真を選ぶ
+                <label
+                  className={`cursor-pointer rounded-lg border border-dashed border-[#244B3E] bg-[#EDF2EF]/60 px-3 py-2 text-xs font-medium text-[#244B3E] transition-colors hover:bg-[#EDF2EF] ${
+                    uploadingConsultImage ? 'pointer-events-none opacity-60' : ''
+                  }`}
+                >
+                  {uploadingConsultImage ? 'アップロード中...' : '写真を選ぶ'}
                   <input
                     type="file"
                     accept="image/*"
                     multiple
+                    disabled={uploadingConsultImage || consultImages.length >= 3}
                     onChange={handleConsultImageChange}
                     className="hidden"
                   />
@@ -801,7 +859,7 @@ export default function ConsultPage() {
           <div className="space-y-2 pt-1">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || uploadingConsultImage}
               className="w-full rounded-lg bg-[#244B3E] py-3 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30] disabled:opacity-60"
             >
               {submitting
@@ -955,13 +1013,16 @@ export default function ConsultPage() {
 
                   <div className="flex items-center gap-2">
                     <label
-                      className="shrink-0 cursor-pointer rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-2.5 py-2 text-xs font-medium text-[#244B3E] transition-colors hover:border-[#244B3E]"
+                      className={`shrink-0 cursor-pointer rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-2.5 py-2 text-xs font-medium text-[#244B3E] transition-colors hover:border-[#244B3E] ${
+                        uploadingReplyImage ? 'pointer-events-none opacity-60' : ''
+                      }`}
                       title="写真を添付"
                     >
-                      写真
+                      {uploadingReplyImage ? '読込中' : '写真'}
                       <input
                         type="file"
                         accept="image/*"
+                        disabled={uploadingReplyImage}
                         onChange={handleReplyImageChange}
                         className="hidden"
                       />
@@ -975,8 +1036,9 @@ export default function ConsultPage() {
                     />
                     <button
                       type="button"
+                      disabled={uploadingReplyImage}
                       onClick={handleSendUserMessage}
-                      className="shrink-0 rounded-lg bg-[#244B3E] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+                      className="shrink-0 rounded-lg bg-[#244B3E] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30] disabled:opacity-60"
                     >
                       送信
                     </button>
