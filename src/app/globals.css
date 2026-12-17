@@ -1,3 +1,20 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+:root {
+  --bg-base: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-sage: #EDF2EF;
+  --border-soft: #E6E1D6;
+  --text-main: #2B2B28;
+  --text-muted: #6B6A64;
+  --brand-green: #244B3E;
+  --brand-green-hover: #1C3A30;
+  --accent-warm: #B86B43;
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-main);
+  font-feature-settings: "palt" 1;
+  -webkit-font-smoothing: antialiased;
+}
