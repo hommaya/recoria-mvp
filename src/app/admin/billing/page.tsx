@@ -71,24 +71,27 @@ export default function BillingAdminPage() {
     .reduce((sum, r) => sum + (r.unit_price_jpy || 0), 0);
 
   return (
-    <div className="max-w-3xl mx-auto min-h-screen bg-slate-50 pb-20">
-      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10 flex items-center justify-between">
+    <main className="mx-auto min-h-screen max-w-3xl bg-[#F7F5F0] pb-20 text-[#2B2B28]">
+      {/* ヘッダー */}
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
         <div>
-          <h1 className="text-base font-bold">CPL課金ログ・売上管理ダッシュボード</h1>
-          <p className="text-[11px] text-slate-300 mt-0.5">
-            相談種別（ライト/3社比較）別の発生単価と課金ステータス管理
-          </p>
+          <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
+            ADMIN BILLING
+          </span>
+          <h1 className="text-sm font-bold text-[#2B2B28]">
+            CPL課金ログ・売上管理ダッシュボード
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/consult"
-            className="text-xs bg-teal-600 hover:bg-teal-700 px-3 py-1.5 rounded-full font-semibold"
+            className="rounded-md bg-[#244B3E] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
           >
             相談画面へ
           </Link>
           <Link
             href="/"
-            className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+            className="rounded-md border border-[#E6E1D6] bg-white px-3 py-1.5 text-xs font-medium text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
           >
             ← トップへ
           </Link>
@@ -96,133 +99,137 @@ export default function BillingAdminPage() {
       </header>
 
       {/* 集計カード */}
-      <section className="p-4 grid grid-cols-3 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500">課金確定・請求対象</p>
-          <p className="text-lg font-extrabold text-teal-700 mt-1">
+      <section className="grid grid-cols-3 gap-3 p-4">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+          <p className="text-[11px] font-medium text-[#6B6A64]">課金確定・請求対象</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#244B3E]">
             ¥{billableTotal.toLocaleString()}
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5">
+          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
             billable + invoiced 合計
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500">条件待ち（Pending）</p>
-          <p className="text-lg font-extrabold text-amber-700 mt-1">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+          <p className="text-[11px] font-medium text-[#6B6A64]">条件待ち（Pending）</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#B86B43]">
             ¥{pendingTotal.toLocaleString()}
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5">
+          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
             店舗返信待ちなど
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500">総ログ件数</p>
-          <p className="text-lg font-extrabold text-slate-900 mt-1">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3.5">
+          <p className="text-[11px] font-medium text-[#6B6A64]">総ログ件数</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#2B2B28]">
             {rows.length}件
           </p>
-          <p className="text-[10px] text-slate-400 mt-0.5">
+          <p className="mt-0.5 text-[10px] text-[#6B6A64]">
             重複排除済みレコード
           </p>
         </div>
       </section>
 
       {/* ステータス絞り込み */}
-      <section className="px-4 pb-3 flex gap-2 overflow-x-auto">
+      <section className="flex gap-2 overflow-x-auto px-4 pb-3">
         {[
           { key: 'all', label: 'すべて' },
           { key: 'billable', label: '課金確定 (billable)' },
           { key: 'pending', label: '保留・条件待ち (pending)' },
           { key: 'invoiced', label: '請求済み (invoiced)' },
           { key: 'waived', label: '対象外・免除 (waived)' },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setStatusFilter(tab.key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
-              statusFilter === tab.key
-                ? 'bg-slate-900 text-white'
-                : 'bg-white border border-slate-200 text-slate-700'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        ].map((tab) => {
+          const active = statusFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                active
+                  ? 'border-[#244B3E] bg-[#244B3E] text-white'
+                  : 'border-[#E6E1D6] bg-white text-[#6B6A64] hover:border-[#244B3E] hover:text-[#244B3E]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </section>
 
       {/* ログ一覧 */}
-      <section className="px-4 space-y-3">
+      <section className="space-y-3 px-4">
         {loading ? (
-          <div className="bg-white rounded-xl border p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-6 text-center text-xs text-[#6B6A64]">
             読み込み中...
           </div>
         ) : filteredRows.length === 0 ? (
-          <div className="bg-white rounded-xl border p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-6 text-center text-xs text-[#6B6A64]">
             該当するCPL課金ログはまだありません。
           </div>
         ) : (
-          filteredRows.map((row) => (
-            <div
-              key={row.id}
-              className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded ${
-                      row.consultation_mode === 'compare'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-teal-100 text-teal-800'
-                    }`}
-                  >
-                    {row.consultation_mode === 'compare'
-                      ? '📊 3社比較相談'
-                      : '💬 気軽ライト相談'}
-                  </span>
-                  <span className="text-xs font-bold text-slate-900">
-                    {row.shops?.name || '店舗名不明'}
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    （{row.shops?.area}・{row.shops?.genre}）
-                  </span>
+          filteredRows.map((row) => {
+            const isCompare = row.consultation_mode === 'compare';
+            return (
+              <div
+                key={row.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-[#E6E1D6] bg-white p-4 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        isCompare
+                          ? 'bg-[#FBF1EC] text-[#B86B43]'
+                          : 'bg-[#EDF2EF] text-[#244B3E]'
+                      }`}
+                    >
+                      {isCompare ? '3社比較相談' : '気軽ライト相談'}
+                    </span>
+                    <span className="text-xs font-bold text-[#2B2B28]">
+                      {row.shops?.name || '店舗名不明'}
+                    </span>
+                    <span className="text-[11px] text-[#6B6A64]">
+                      （{row.shops?.area}・{row.shops?.genre}）
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-bold text-[#2B2B28]">
+                    相談件名：{row.consultation_requests?.title || '—'}
+                  </p>
+                  <p className="text-[11px] text-[#6B6A64]">
+                    イベント: {row.billable_event} ／ 相談者:{' '}
+                    {row.consultation_requests?.contact_name || '匿名'}
+                  </p>
                 </div>
 
-                <p className="text-xs text-slate-700 font-semibold">
-                  相談件名：{row.consultation_requests?.title || '—'}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  イベント: {row.billable_event} ／ 相談者:{' '}
-                  {row.consultation_requests?.contact_name || '匿名'}
-                </p>
-              </div>
+                <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-end">
+                  <span className="text-sm font-bold tabular-nums text-[#2B2B28]">
+                    ¥{(row.unit_price_jpy || 0).toLocaleString()}
+                  </span>
 
-              <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2">
-                <span className="text-sm font-extrabold text-slate-900">
-                  ¥{(row.unit_price_jpy || 0).toLocaleString()}
-                </span>
-
-                <select
-                  value={row.billing_status}
-                  onChange={(e) =>
-                    handleStatusChange(
-                      row.id,
-                      e.target.value as 'pending' | 'billable' | 'waived' | 'invoiced'
-                    )
-                  }
-                  className="text-xs p-1.5 rounded-lg border bg-slate-50 font-semibold"
-                >
-                  <option value="pending">pending（条件待ち）</option>
-                  <option value="billable">billable（課金確定）</option>
-                  <option value="invoiced">invoiced（請求済み）</option>
-                  <option value="waived">waived（免除・対象外）</option>
-                </select>
+                  <select
+                    value={row.billing_status}
+                    onChange={(e) =>
+                      handleStatusChange(
+                        row.id,
+                        e.target.value as 'pending' | 'billable' | 'waived' | 'invoiced'
+                      )
+                    }
+                    className="rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-medium text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
+                  >
+                    <option value="pending">pending（条件待ち）</option>
+                    <option value="billable">billable（課金確定）</option>
+                    <option value="invoiced">invoiced（請求済み）</option>
+                    <option value="waived">waived（免除・対象外）</option>
+                  </select>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </section>
-    </div>
+    </main>
   );
 }
