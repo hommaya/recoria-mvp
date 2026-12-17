@@ -193,25 +193,28 @@ export default function ShopDashboardPage() {
     .reduce((sum, b) => sum + (b.unit_price_jpy || 0), 0);
 
   return (
-    <div className="max-w-2xl mx-auto min-h-screen bg-slate-50 pb-24">
-      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10">
-        <div className="flex items-center justify-between">
+    <main className="mx-auto min-h-screen max-w-2xl bg-[#F7F5F0] pb-24 text-[#2B2B28]">
+      {/* ヘッダー */}
+      <header className="sticky top-0 z-20 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <span className="text-[10px] font-bold tracking-wider text-teal-400">
+            <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
               RECORIA FOR BUSINESS
             </span>
-            <h1 className="text-base font-bold">加盟店管理ダッシュボード</h1>
+            <h1 className="text-sm font-bold text-[#2B2B28]">
+              加盟店管理ダッシュボード
+            </h1>
           </div>
           <div className="flex items-center gap-2">
             <Link
               href="/consult"
-              className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+              className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
             >
               ユーザー画面
             </Link>
             <Link
               href="/"
-              className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+              className="rounded-md border border-[#E6E1D6] bg-white px-3 py-1.5 text-xs font-medium text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
             >
               ← トップ
             </Link>
@@ -219,14 +222,14 @@ export default function ShopDashboardPage() {
         </div>
 
         {/* 店舗切り替えセレクター（デモ・複数店舗管理用） */}
-        <div className="mt-3 bg-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-300 font-semibold whitespace-nowrap">
-            操作中の店舗：
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#E6E1D6] bg-white px-3 py-2">
+          <span className="whitespace-nowrap text-[11px] font-medium text-[#6B6A64]">
+            操作中の店舗
           </span>
           <select
             value={selectedShopId}
             onChange={(e) => setSelectedShopId(e.target.value)}
-            className="flex-1 text-xs p-1.5 rounded-lg bg-slate-900 text-white border border-slate-700 font-bold"
+            className="flex-1 rounded-md border border-[#E6E1D6] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
           >
             {shops.map((s) => (
               <option key={s.id} value={s.id}>
@@ -238,22 +241,22 @@ export default function ShopDashboardPage() {
       </header>
 
       {/* サマリーカード */}
-      <section className="p-4 grid grid-cols-3 gap-2.5">
-        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
-          <p className="text-[10px] font-bold text-slate-500">受信中の相談案件</p>
-          <p className="text-lg font-extrabold text-slate-900 mt-0.5">
+      <section className="grid grid-cols-3 gap-2.5 p-4">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3">
+          <p className="text-[10px] font-medium text-[#6B6A64]">受信中の相談案件</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#2B2B28]">
             {requestIds.length}件
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
-          <p className="text-[10px] font-bold text-slate-500">地元本音投票 / 動画希望</p>
-          <p className="text-lg font-extrabold text-teal-700 mt-0.5">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3">
+          <p className="text-[10px] font-medium text-[#6B6A64]">地元投票 / 動画希望</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#244B3E]">
             {stats?.total_votes ?? 0}票 / {stats?.request_count ?? 0}件
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
-          <p className="text-[10px] font-bold text-slate-500">今月のCPL確定額</p>
-          <p className="text-lg font-extrabold text-amber-700 mt-0.5">
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-3">
+          <p className="text-[10px] font-medium text-[#6B6A64]">今月のCPL確定額</p>
+          <p className="mt-1 text-lg font-bold tabular-nums text-[#2B2B28]">
             ¥{confirmedBillingTotal.toLocaleString()}
           </p>
         </div>
@@ -261,60 +264,60 @@ export default function ShopDashboardPage() {
 
       {/* 機能切り替えタブ */}
       <div className="px-4 pb-3">
-        <div className="grid grid-cols-3 bg-slate-200/80 p-1 rounded-xl text-xs font-bold">
+        <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E6E1D6] bg-[#EAE6DC]/60 p-1 text-xs font-bold">
           <button
             type="button"
             onClick={() => setActiveTab('chat')}
-            className={`py-2 rounded-lg transition ${
+            className={`rounded-lg py-2 transition-colors ${
               activeTab === 'chat'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600'
+                ? 'bg-white text-[#244B3E]'
+                : 'text-[#6B6A64] hover:text-[#2B2B28]'
             }`}
           >
-            💬 相談チャット ({requestIds.length})
+            相談チャット ({requestIds.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('insights')}
-            className={`py-2 rounded-lg transition ${
+            className={`rounded-lg py-2 transition-colors ${
               activeTab === 'insights'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600'
+                ? 'bg-white text-[#244B3E]'
+                : 'text-[#6B6A64] hover:text-[#2B2B28]'
             }`}
           >
-            📊 未入店理由分析
+            未入店理由分析
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('billing')}
-            className={`py-2 rounded-lg transition ${
+            className={`rounded-lg py-2 transition-colors ${
               activeTab === 'billing'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600'
+                ? 'bg-white text-[#244B3E]'
+                : 'text-[#6B6A64] hover:text-[#2B2B28]'
             }`}
           >
-            💴 CPL課金明細
+            CPL課金明細
           </button>
         </div>
       </div>
 
       {/* タブ1：相談チャット返信 */}
       {activeTab === 'chat' && (
-        <section className="px-4 space-y-3">
+        <section className="space-y-3 px-4">
           {requestIds.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+            <div className="rounded-xl border border-[#E6E1D6] bg-white p-8 text-center text-xs text-[#6B6A64]">
               {currentShop?.name} 宛ての相談はまだ届いていません。
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-3 bg-slate-100 border-b">
-                <label className="block text-[10px] font-bold text-slate-500 mb-1">
+            <div className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
+              <div className="border-b border-[#E6E1D6] bg-[#FAF8F5] p-3">
+                <label className="mb-1 block text-[10px] font-medium text-[#6B6A64]">
                   対応する相談案件を選択
                 </label>
                 <select
                   value={activeRequestId}
                   onChange={(e) => setActiveRequestId(e.target.value)}
-                  className="w-full text-xs p-2 rounded-lg border bg-white font-bold"
+                  className="w-full rounded-lg border border-[#E6E1D6] bg-white px-2.5 py-2 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
                 >
                   {requestIds.map((reqId) => {
                     const req = requestsMap[reqId];
@@ -328,13 +331,13 @@ export default function ShopDashboardPage() {
                 </select>
               </div>
 
-              <div className="p-4 space-y-3 max-h-80 overflow-y-auto bg-slate-50/60">
+              <div className="max-h-80 space-y-3 overflow-y-auto bg-[#F7F5F0]/50 p-4">
                 {currentThreadMessages.map((msg) => {
                   if (msg.sender_type === 'system') {
                     return (
                       <div
                         key={msg.id}
-                        className="text-[11px] text-center text-slate-500 bg-slate-200/70 rounded-lg py-1.5 px-3"
+                        className="rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-1.5 text-center text-[11px] text-[#6B6A64]"
                       >
                         {msg.body}
                       </div>
@@ -348,14 +351,14 @@ export default function ShopDashboardPage() {
                         isShop ? 'items-end' : 'items-start'
                       }`}
                     >
-                      <span className="text-[10px] text-slate-400 mb-0.5">
+                      <span className="mb-0.5 text-[10px] text-[#6B6A64]">
                         {isShop ? `${currentShop?.name}（自店）` : '相談ユーザー（匿名）'}
                       </span>
                       <div
-                        className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs whitespace-pre-wrap leading-relaxed ${
+                        className={`max-w-[82%] whitespace-pre-wrap rounded-xl px-3.5 py-2 text-xs leading-relaxed ${
                           isShop
-                            ? 'bg-slate-900 text-white rounded-br-sm'
-                            : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm shadow-sm'
+                            ? 'rounded-br-sm bg-[#244B3E] text-white'
+                            : 'rounded-bl-sm border border-[#E6E1D6] bg-white text-[#2B2B28]'
                         }`}
                       >
                         {msg.body}
@@ -365,18 +368,21 @@ export default function ShopDashboardPage() {
                 })}
               </div>
 
-              <form onSubmit={handleShopReply} className="p-3 border-t bg-white flex gap-2">
+              <form
+                onSubmit={handleShopReply}
+                className="flex gap-2 border-t border-[#E6E1D6] bg-white p-3"
+              >
                 <input
                   type="text"
                   placeholder="お客様へ丁寧な査定目安・案内を返信..."
                   value={replyBody}
                   onChange={(e) => setReplyBody(e.target.value)}
-                  className="flex-1 text-xs p-2.5 rounded-lg border"
+                  className="flex-1 rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={sending}
-                  className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-4 rounded-lg"
+                  className="rounded-lg bg-[#244B3E] px-4 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30] disabled:opacity-60"
                 >
                   {sending ? '送信中' : '店舗として返信'}
                 </button>
@@ -389,12 +395,12 @@ export default function ShopDashboardPage() {
       {/* タブ2：未入店理由データ分析 */}
       {activeTab === 'insights' && (
         <section className="px-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-4">
+          <div className="space-y-4 rounded-xl border border-[#E6E1D6] bg-white p-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-[#2B2B28]">
                 地元住民が「まだ入店していない理由」レポート
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="mt-0.5 text-xs text-[#6B6A64]">
                 前を通る見込み客が感じている心理的ハードルの集計結果です。
               </p>
             </div>
@@ -407,14 +413,14 @@ export default function ShopDashboardPage() {
                 return (
                   <div key={m.label} className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="font-semibold text-slate-700">{m.label}</span>
-                      <span className="font-bold text-slate-900">
+                      <span className="font-medium text-[#2B2B28]">{m.label}</span>
+                      <span className="font-bold tabular-nums text-[#2B2B28]">
                         {m.count}票 ({pct}%)
                       </span>
                     </div>
-                    <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFECE5]">
                       <div
-                        className="h-full bg-teal-600 rounded-full"
+                        className="h-full rounded-full bg-[#244B3E]"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -423,9 +429,9 @@ export default function ShopDashboardPage() {
               })}
             </div>
 
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
-              <p className="font-bold">💡 集客改善アクション提案</p>
-              <p className="mt-1 leading-relaxed">
+            <div className="rounded-lg border border-[#C9D6CE] bg-[#EDF2EF] p-3 text-xs text-[#2B2B28]">
+              <p className="font-bold text-[#244B3E]">集客改善アクション提案</p>
+              <p className="mt-1 leading-relaxed text-[#47534E]">
                 「中の様子が見えない」「料金の目安が不明」の比率が高い場合、30秒の店内紹介動画と「見るだけOKパスポート」を有効化すると来店転換率が大幅に向上します。
               </p>
             </div>
@@ -435,44 +441,47 @@ export default function ShopDashboardPage() {
 
       {/* タブ3：自店舗のCPL課金明細 */}
       {activeTab === 'billing' && (
-        <section className="px-4 space-y-2.5">
+        <section className="space-y-2.5 px-4">
           {billingLogs.length === 0 ? (
-            <div className="bg-white rounded-2xl border p-6 text-center text-xs text-slate-500">
+            <div className="rounded-xl border border-[#E6E1D6] bg-white p-6 text-center text-xs text-[#6B6A64]">
               課金レコードはまだありません。
             </div>
           ) : (
-            billingLogs.map((b) => (
-              <div
-                key={b.id}
-                className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between"
-              >
-                <div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      b.consultation_mode === 'compare'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-teal-100 text-teal-800'
-                    }`}
-                  >
-                    {b.consultation_mode === 'compare' ? '3社比較リード' : '気軽相談リード'}
-                  </span>
-                  <p className="text-xs font-bold text-slate-800 mt-1">
-                    課金条件: {b.billable_event}
-                  </p>
+            billingLogs.map((b) => {
+              const isCompare = b.consultation_mode === 'compare';
+              return (
+                <div
+                  key={b.id}
+                  className="flex items-center justify-between rounded-xl border border-[#E6E1D6] bg-white p-3.5"
+                >
+                  <div>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium ${
+                        isCompare
+                          ? 'bg-[#FBF1EC] text-[#B86B43]'
+                          : 'bg-[#EDF2EF] text-[#244B3E]'
+                      }`}
+                    >
+                      {isCompare ? '3社比較リード' : '気軽相談リード'}
+                    </span>
+                    <p className="mt-1 text-xs font-medium text-[#2B2B28]">
+                      課金条件: {b.billable_event}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-bold tabular-nums text-[#2B2B28]">
+                      ¥{(b.unit_price_jpy || 0).toLocaleString()}
+                    </p>
+                    <span className="text-[10px] font-medium text-[#6B6A64]">
+                      ステータス: {b.billing_status}
+                    </span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <p className="text-sm font-extrabold text-slate-900">
-                    ¥{(b.unit_price_jpy || 0).toLocaleString()}
-                  </p>
-                  <span className="text-[10px] font-bold text-slate-500">
-                    ステータス: {b.billing_status}
-                  </span>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </section>
       )}
-    </div>
+    </main>
   );
 }
