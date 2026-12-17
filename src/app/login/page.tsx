@@ -1,16 +1,25 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  const getSafeRedirectPath = () => {
+    const nextParam = searchParams.get("next");
+    if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
+      return "/admin/insights";
+    }
+    return nextParam;
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +37,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/admin/insights");
+    router.push(getSafeRedirectPath());
     router.refresh();
   };
 
@@ -91,15 +100,29 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 border-t border-[#E6E1D6] pt-4 text-center">
-          <Link
-            href="/"
-            className="text-xs font-medium text-[#6B6A64] hover:text-[#244B3E]"
-          >
+        <div className="mt-5 flex items-center justify-between border-t border-[#E6E1D6] pt-4 text-xs text-[#6B6A64]">
+          <Link href="/" className="font-medium hover:text-[#244B3E]">
             ← トップページへ戻る
+          </Link>
+          <Link href="/consult" className="font-medium hover:text-[#244B3E]">
+            相談チャットへ →
           </Link>
         </div>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-md px-4 py-20 text-center text-xs text-[#6B6A64]">
+          読み込み中...
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }
