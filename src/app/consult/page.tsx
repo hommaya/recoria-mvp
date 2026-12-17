@@ -260,50 +260,57 @@ export default function ConsultPage() {
   );
 
   return (
-    <div className="max-w-md mx-auto min-h-screen bg-slate-50 pb-24">
-      <header className="bg-slate-900 text-white p-4 sticky top-0 z-10 flex items-center justify-between">
+    <main className="mx-auto min-h-screen max-w-lg bg-[#F7F5F0] pb-24 text-[#2B2B28]">
+      {/* ヘッダー */}
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
         <div>
-          <h1 className="text-base font-bold">匿名チャット相談・3社比較</h1>
-          <p className="text-[11px] text-slate-300 mt-0.5">
-            営業電話ゼロ・地元優良店最大3社と並行チャット
-          </p>
+          <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
+            CONSULT
+          </span>
+          <h1 className="text-sm font-bold text-[#2B2B28]">
+            匿名チャット相談・3社比較
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/admin/billing"
-            className="text-[11px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-2.5 py-1.5 rounded-full font-semibold"
+            className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
           >
             CPL管理
           </Link>
           <Link
             href="/"
-            className="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold"
+            className="rounded-md border border-[#E6E1D6] bg-white px-3 py-1.5 text-xs font-medium text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
           >
             ← トップへ
           </Link>
         </div>
       </header>
 
-      {/* 2ボタン相談フォーム */}
+      {/* 相談フォーム */}
       <section className="p-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <p className="text-xs font-bold text-slate-500 mb-2">
-            STEP 1：相談スタイルを選択（2ボタン）
+        <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">
+          <p className="mb-2.5 text-xs font-bold text-[#2B2B28]">
+            相談スタイルを選択
           </p>
-          <div className="grid grid-cols-2 gap-2.5 mb-4">
+          <div className="mb-5 grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setMode('light')}
-              className={`p-3 rounded-xl border text-left transition ${
+              className={`rounded-lg border p-3 text-left transition-colors ${
                 mode === 'light'
-                  ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-500/20'
-                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                  ? 'border-[#244B3E] bg-[#EDF2EF]'
+                  : 'border-[#E6E1D6] bg-white hover:bg-[#FAF8F5]'
               }`}
             >
-              <div className="text-xs font-extrabold text-teal-800">
-                💬 まずは気軽に相談
+              <div
+                className={`text-xs font-bold ${
+                  mode === 'light' ? 'text-[#244B3E]' : 'text-[#2B2B28]'
+                }`}
+              >
+                まずは気軽に相談
               </div>
-              <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+              <p className="mt-1 text-[11px] leading-snug text-[#6B6A64]">
                 相場感や空き状況だけサクッと質問（最大2社）
               </p>
             </button>
@@ -311,44 +318,48 @@ export default function ConsultPage() {
             <button
               type="button"
               onClick={() => setMode('compare')}
-              className={`p-3 rounded-xl border text-left transition ${
+              className={`rounded-lg border p-3 text-left transition-colors ${
                 mode === 'compare'
-                  ? 'border-amber-600 bg-amber-50 ring-2 ring-amber-500/20'
-                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                  ? 'border-[#244B3E] bg-[#EDF2EF]'
+                  : 'border-[#E6E1D6] bg-white hover:bg-[#FAF8F5]'
               }`}
             >
-              <div className="text-xs font-extrabold text-amber-900">
-                📊 3社まとめて比較
+              <div
+                className={`text-xs font-bold ${
+                  mode === 'compare' ? 'text-[#244B3E]' : 'text-[#2B2B28]'
+                }`}
+              >
+                3社まとめて比較
               </div>
-              <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+              <p className="mt-1 text-[11px] leading-snug text-[#6B6A64]">
                 見積もり・条件を同条件で一括比較（最大3社）
               </p>
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label className="mb-1 block text-xs font-bold text-[#2B2B28]">
                   エリア
                 </label>
                 <select
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
-                  className="w-full text-xs p-2 rounded-lg border bg-white"
+                  className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
                 >
                   <option value="八千代市">八千代市</option>
                   <option value="船橋市">船橋市</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label className="mb-1 block text-xs font-bold text-[#2B2B28]">
                   相談ジャンル
                 </label>
                 <select
                   value={genre}
                   onChange={(e) => setGenre(e.target.value)}
-                  className="w-full text-xs p-2 rounded-lg border bg-white"
+                  className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
                 >
                   <option value="買取専門店">買取専門店</option>
                   <option value="飲食・カフェ">飲食・カフェ</option>
@@ -359,7 +370,7 @@ export default function ConsultPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-bold text-[#2B2B28]">
                 相談タイトル
               </label>
               <input
@@ -371,13 +382,13 @@ export default function ConsultPage() {
                 }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full text-xs p-2.5 rounded-lg border"
+                className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-bold text-[#2B2B28]">
                 相談内容（匿名・電話番号不要）
               </label>
               <textarea
@@ -385,13 +396,13 @@ export default function ConsultPage() {
                 placeholder="希望条件や気になる点を入力してください"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                className="w-full text-xs p-2.5 rounded-lg border"
+                className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-bold text-[#2B2B28]">
                 ニックネーム（任意）
               </label>
               <input
@@ -399,25 +410,26 @@ export default function ConsultPage() {
                 placeholder="例：八千代在住の田中"
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                className="w-full text-xs p-2 rounded-lg border"
+                className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className={`w-full py-3 rounded-xl text-xs font-extrabold text-white shadow-sm transition ${
-                mode === 'compare'
-                  ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-teal-600 hover:bg-teal-700'
-              }`}
-            >
-              {submitting
-                ? 'マッチング中...'
-                : mode === 'compare'
-                  ? '最大3社に一括比較チャットを送る'
-                  : '気軽にチャット相談を始める'}
-            </button>
+            <div className="space-y-2 pt-1">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg bg-[#244B3E] py-3 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30] disabled:opacity-60"
+              >
+                {submitting
+                  ? 'マッチング中...'
+                  : mode === 'compare'
+                    ? '最大3社に一括比較チャットを送る'
+                    : '気軽にチャット相談を始める'}
+              </button>
+              <p className="text-center text-[11px] text-[#6B6A64]">
+                電話番号は非公開のままやり取りできます。営業電話はかかりません。
+              </p>
+            </div>
           </form>
         </div>
       </section>
@@ -425,13 +437,13 @@ export default function ConsultPage() {
       {/* 3社並行チャットUI */}
       {requests.length > 0 && (
         <section className="px-4 pb-8">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-slate-100 p-3 border-b">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-extrabold text-slate-800">
-                  💬 3社並行チャットルーム
+          <div className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
+            <div className="border-b border-[#E6E1D6] bg-[#FAF8F5] p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold text-[#2B2B28]">
+                  並行チャットルーム
                 </span>
-                <span className="text-[10px] bg-teal-100 text-teal-800 font-bold px-2 py-0.5 rounded-full">
+                <span className="rounded-md bg-[#EDF2EF] px-2 py-0.5 text-[10px] font-medium text-[#244B3E]">
                   電話番号非公開
                 </span>
               </div>
@@ -441,7 +453,7 @@ export default function ConsultPage() {
                   setActiveRequestId(e.target.value);
                   setActiveSlot(1);
                 }}
-                className="w-full text-xs p-2 rounded-lg border bg-white font-semibold"
+                className="w-full rounded-lg border border-[#E6E1D6] bg-white px-2.5 py-2 text-xs font-medium text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
               >
                 {requests.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -454,33 +466,33 @@ export default function ConsultPage() {
 
             {slots.length > 0 ? (
               <>
-                <div className="grid grid-cols-3 border-b bg-slate-50">
+                <div className="grid grid-cols-3 border-b border-[#E6E1D6] bg-[#FAF8F5]/60">
                   {slots.map((s) => (
                     <button
                       key={s.slotNumber}
                       type="button"
                       onClick={() => setActiveSlot(s.slotNumber)}
-                      className={`p-2.5 text-center border-b-2 transition ${
+                      className={`border-b-2 p-2.5 text-center transition-colors ${
                         activeSlot === s.slotNumber
-                          ? 'border-teal-600 bg-white font-extrabold text-teal-800'
-                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                          ? 'border-[#244B3E] bg-white font-bold text-[#244B3E]'
+                          : 'border-transparent text-[#6B6A64] hover:text-[#2B2B28]'
                       }`}
                     >
                       <div className="text-[10px]">候補 {s.slotNumber}</div>
-                      <div className="text-xs truncate mt-0.5">
+                      <div className="mt-0.5 truncate text-xs">
                         {s.companyName}
                       </div>
                     </button>
                   ))}
                 </div>
 
-                <div className="p-3.5 space-y-3 max-h-80 overflow-y-auto bg-slate-50/50">
+                <div className="max-h-80 space-y-3 overflow-y-auto bg-[#F7F5F0]/50 p-3.5">
                   {currentSlotMessages.map((msg) => {
                     if (msg.sender_type === 'system') {
                       return (
                         <div
                           key={msg.id}
-                          className="text-[11px] text-center text-slate-500 bg-slate-200/70 rounded-lg py-1.5 px-3"
+                          className="rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-1.5 text-center text-[11px] text-[#6B6A64]"
                         >
                           {msg.body}
                         </div>
@@ -494,14 +506,14 @@ export default function ConsultPage() {
                           isUser ? 'items-end' : 'items-start'
                         }`}
                       >
-                        <span className="text-[10px] text-slate-400 mb-0.5">
+                        <span className="mb-0.5 text-[10px] text-[#6B6A64]">
                           {isUser ? 'あなた' : msg.company_name}
                         </span>
                         <div
-                          className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs whitespace-pre-wrap leading-relaxed ${
+                          className={`max-w-[82%] whitespace-pre-wrap rounded-xl px-3.5 py-2 text-xs leading-relaxed ${
                             isUser
-                              ? 'bg-teal-600 text-white rounded-br-sm'
-                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm shadow-sm'
+                              ? 'rounded-br-sm bg-[#244B3E] text-white'
+                              : 'rounded-bl-sm border border-[#E6E1D6] bg-white text-[#2B2B28]'
                           }`}
                         >
                           {msg.body}
@@ -511,19 +523,19 @@ export default function ConsultPage() {
                   })}
                 </div>
 
-                <div className="p-3 border-t bg-white space-y-2">
+                <div className="space-y-2 border-t border-[#E6E1D6] bg-white p-3">
                   <div className="flex gap-2">
                     <input
                       type="text"
                       placeholder="この店舗へメッセージを送る..."
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      className="flex-1 text-xs p-2.5 rounded-lg border"
+                      className="flex-1 rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleSendMessage('user')}
-                      className="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-4 rounded-lg"
+                      className="rounded-lg bg-[#244B3E] px-4 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
                     >
                       送信
                     </button>
@@ -531,20 +543,20 @@ export default function ConsultPage() {
                   <button
                     type="button"
                     onClick={() => handleSendMessage('company')}
-                    className="w-full text-[11px] text-slate-500 hover:text-slate-800 bg-slate-100 py-1.5 rounded-lg"
+                    className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] py-1.5 text-[11px] text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
                   >
-                    🧪 テスト用：入力文を「店舗側からの返信」として送信（CPL課金発火確認）
+                    テスト用：入力文を「店舗側からの返信」として送信（CPL課金発火確認）
                   </button>
                 </div>
               </>
             ) : (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-[#6B6A64]">
                 上のフォームから相談を送信すると、ここに最大3社のチャットタブが立ち上がります。
               </div>
             )}
           </div>
         </section>
       )}
-    </div>
+    </main>
   );
 }
