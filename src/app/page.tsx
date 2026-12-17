@@ -187,6 +187,12 @@ export default function VoteAndQuizPage() {
           >
             店舗管理
           </Link>
+          <Link
+            href="/admin/insights"
+            className="py-2 px-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold transition"
+          >
+            分析
+          </Link>
         </div>
       </nav>
 
