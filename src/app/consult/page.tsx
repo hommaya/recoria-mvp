@@ -451,7 +451,7 @@ export default function ConsultPage() {
     }
   };
 
-  const handleSendMessage = async (sender: 'user' | 'company') => {
+  const handleSendUserMessage = async () => {
     if (!activeRequestId || (!replyText.trim() && !replyImage)) return;
     const slotChats = chats.filter((c) => c.slot_number === activeSlot);
     const target = slotChats[0];
@@ -469,17 +469,9 @@ export default function ConsultPage() {
       shop_id: target.shop_id,
       company_name: target.company_name,
       slot_number: activeSlot,
-      sender_type: sender,
+      sender_type: 'user',
       body: fullBody,
     });
-
-    if (sender === 'company' && target.shop_id) {
-      await supabase
-        .from('cpl_billing_logs')
-        .update({ billing_status: 'billable' })
-        .eq('request_id', activeRequestId)
-        .eq('shop_id', target.shop_id);
-    }
 
     setReplyText('');
     setReplyImage(null);
@@ -857,7 +849,7 @@ export default function ConsultPage() {
 
             {slots.length > 0 ? (
               <>
-                {/* 店舗名フル表示の切替タブ（候補1などの表記なし） */}
+                {/* 店舗名フル表示の切替タブ */}
                 <div className="flex flex-wrap gap-2 border-b border-[#E6E1D6] bg-[#FAF8F5]/60 p-3">
                   {slots.map((s) => {
                     const isActive = activeSlot === s.slotNumber;
@@ -983,19 +975,12 @@ export default function ConsultPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => handleSendMessage('user')}
+                      onClick={handleSendUserMessage}
                       className="shrink-0 rounded-lg bg-[#244B3E] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
                     >
                       送信
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSendMessage('company')}
-                    className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] py-1.5 text-[11px] text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
-                  >
-                    テスト用：入力文を「店舗側からの返信」として送信（CPL課金発火確認）
-                  </button>
                 </div>
               </>
             ) : (
