@@ -2,12 +2,33 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { supabase } from "@/lib/supabase";
 
-type CouponItem = {
+type ShopJoined = {
   id: string;
-  area: "八千代市" | "船橋市";
-  category: string;
+  name: string;
+  area?: string | null;
+  genre?: string | null;
+  category?: string | null;
+};
+
+type CouponDbRow = {
+  id: string;
+  shop_id: string | null;
+  title: string;
+  coupon_type: string | null;
+  discount_detail: string | null;
+  valid_until: string | null;
+  is_active: boolean | null;
+  created_at?: string | null;
+  shops?: ShopJoined | ShopJoined[] | null;
+};
+
+type DisplayCoupon = {
+  id: string;
   shopName: string;
+  area: string;
+  category: string;
   badge: string;
   badgeTone: "amber" | "green";
   title: string;
@@ -15,97 +36,166 @@ type CouponItem = {
   validUntil: string;
 };
 
-// 画面に表示するクーポン一覧（必要に応じてSupabase取得に差し替え可能）
-const COUPONS: CouponItem[] = [
-  {
-    id: "coupon-funabashi-roastery-1000",
-    area: "船橋市",
-    category: "飲食・カフェ",
-    shopName: "ロースタリー＆カフェ 船橋港町",
-    badge: "抽選1,000円券",
-    badgeTone: "amber",
-    title: "【抽選当選券】ランチ＆パンセット 1,000円無料チケット",
-    description: "お会計から1,000円OFF（アンケート回答者抽選）",
-    validUntil: "今月末まで有効",
-  },
-  {
-    id: "coupon-funabashi-roastery-saltbread",
-    area: "船橋市",
-    category: "飲食・カフェ",
-    shopName: "ロースタリー＆カフェ 船橋港町",
-    badge: "全員使える優待パス",
-    badgeTone: "green",
-    title: "【全員優待】焼き立て塩パン1個プレゼントパスポート",
-    description: "ドリンクご注文で塩パン1個サービス",
-    validUntil: "今月末まで有効",
-  },
-  {
-    id: "coupon-yachiyo-kaitori-10up",
-    area: "八千代市",
-    category: "買取専門店",
-    shopName: "買取ギャラリー 八千代中央店",
-    badge: "全員使える優待パス",
-    badgeTone: "green",
-    title: "【RECORIA限定】ご成約で査定額10%UP優待券",
-    description: "時計・ブランド品のご成約時に査定額上乗せ",
-    validUntil: "今月末まで有効",
-  },
-];
+const CLIENT_TOKEN_KEY = "recoria_client_token_v1";
+const CAMPAIGN_KEY = "monthly_1000_ticket";
 
-const USED_STORAGE_KEY = "recoria_used_coupons_v1";
-const LOTTERY_STORAGE_KEY = "recoria_lottery_entered_v1";
+function getOrCreateClientToken(): string {
+  try {
+    const existing = localStorage.getItem(CLIENT_TOKEN_KEY);
+    if (existing) return existing;
+    const generated =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `client-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(CLIENT_TOKEN_KEY, generated);
+    return generated;
+  } catch {
+    return "guest-session";
+  }
+}
+
+function normalizeCoupon(row: CouponDbRow): DisplayCoupon {
+  const shopObj = Array.isArray(row.shops) ? row.shops[0] : row.shops;
+  const isLottery = row.coupon_type === "lottery_ticket";
+
+  return {
+    id: row.id,
+    shopName: shopObj?.name || "地元加盟店",
+    area: shopObj?.area || "",
+    category: shopObj?.genre || shopObj?.category || "地元店舗",
+    badge: isLottery ? "抽選当選券" : "全員使える優待パス",
+    badgeTone: isLottery ? "amber" : "green",
+    title: row.title,
+    description: row.discount_detail || "店頭スタッフへご提示ください",
+    validUntil: row.valid_until || "今月末まで有効",
+  };
+}
 
 export default function CouponsPage() {
   const [selectedArea, setSelectedArea] = useState<"すべて" | "八千代市" | "船橋市">("すべて");
+  const [coupons, setCoupons] = useState<DisplayCoupon[]>([]);
   const [usedCouponIds, setUsedCouponIds] = useState<string[]>([]);
-  const [modalCoupon, setModalCoupon] = useState<CouponItem | null>(null);
-  const [lotteryEntered, setLotteryEntered] = useState(false);
+  const [modalCoupon, setModalCoupon] = useState<DisplayCoupon | null>(null);
+  const [confirmingUse, setConfirmingUse] = useState(false);
 
-  // 保存済みの利用履歴・抽選参加状態を読み込み
+  const [clientToken, setClientToken] = useState<string>("");
+  const [lotteryEntered, setLotteryEntered] = useState(false);
+  const [lotterySubmitting, setLotterySubmitting] = useState(false);
+  const [lotteryCount, setLotteryCount] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [statusMessage, setStatusMessage] = useState<string>("");
+
   useEffect(() => {
-    try {
-      const savedUsed = localStorage.getItem(USED_STORAGE_KEY);
-      if (savedUsed) {
-        const parsed = JSON.parse(savedUsed);
-        if (Array.isArray(parsed)) setUsedCouponIds(parsed);
+    const token = getOrCreateClientToken();
+    setClientToken(token);
+
+    const loadCouponsAndState = async () => {
+      setLoading(true);
+      try {
+        const [{ data: couponData }, { data: usageData }, { data: lotteryData }] =
+          await Promise.all([
+            supabase
+              .from("coupons")
+              .select("id, shop_id, title, coupon_type, discount_detail, valid_until, is_active, created_at, shops(id, name, area, genre, category)")
+              .eq("is_active", true)
+              .order("created_at", { ascending: true }),
+            supabase
+              .from("coupon_usages")
+              .select("coupon_id")
+              .eq("client_token", token),
+            supabase
+              .from("lottery_entries")
+              .select("id, client_token")
+              .eq("campaign_key", CAMPAIGN_KEY),
+          ]);
+
+        if (couponData) {
+          setCoupons((couponData as CouponDbRow[]).map(normalizeCoupon));
+        }
+
+        if (usageData) {
+          setUsedCouponIds(
+            usageData.map((row: { coupon_id: string }) => String(row.coupon_id))
+          );
+        }
+
+        if (lotteryData) {
+          setLotteryCount(lotteryData.length);
+          const alreadyEntered = lotteryData.some(
+            (row: { client_token: string }) => row.client_token === token
+          );
+          if (alreadyEntered) {
+            setLotteryEntered(true);
+          }
+        }
+      } catch {
+        setStatusMessage("データの取得中に問題が発生しました。再読み込みをお試しください。");
+      } finally {
+        setLoading(false);
       }
-      const savedLottery = localStorage.getItem(LOTTERY_STORAGE_KEY);
-      if (savedLottery === "true") {
-        setLotteryEntered(true);
-      }
-    } catch {
-      // localStorage無効環境ではメモリ状態のみで動作
-    }
+    };
+
+    loadCouponsAndState();
   }, []);
 
-  const handleConfirmUse = () => {
-    if (!modalCoupon) return;
-    setUsedCouponIds((prev) => {
-      if (prev.includes(modalCoupon.id)) return prev;
-      const next = [...prev, modalCoupon.id];
-      try {
-        localStorage.setItem(USED_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
+  const handleConfirmUse = async () => {
+    if (!modalCoupon || confirmingUse) return;
+    setConfirmingUse(true);
+    setStatusMessage("");
+
+    const targetId = modalCoupon.id;
+
+    try {
+      const { error } = await supabase.from("coupon_usages").insert({
+        coupon_id: targetId,
+        client_token: clientToken || getOrCreateClientToken(),
+      });
+
+      if (error && error.code !== "23505") {
+        setStatusMessage("利用状態の保存に失敗しました。通信環境をご確認ください。");
+        setConfirmingUse(false);
+        return;
       }
-      return next;
-    });
-    setModalCoupon(null);
+
+      setUsedCouponIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
+      setModalCoupon(null);
+    } finally {
+      setConfirmingUse(false);
+    }
   };
 
-  const handleEnterLottery = () => {
-    setLotteryEntered(true);
+  const handleEnterLottery = async () => {
+    if (lotteryEntered || lotterySubmitting) return;
+    setLotterySubmitting(true);
+    setStatusMessage("");
+
+    const token = clientToken || getOrCreateClientToken();
+    const areaValue = selectedArea === "すべて" ? null : selectedArea;
+
     try {
-      localStorage.setItem(LOTTERY_STORAGE_KEY, "true");
-    } catch {
-      // ignore
+      const { error } = await supabase.from("lottery_entries").insert({
+        campaign_key: CAMPAIGN_KEY,
+        client_token: token,
+        area: areaValue,
+      });
+
+      if (error && error.code !== "23505") {
+        setStatusMessage("抽選参加の登録に失敗しました。時間をおいて再度お試しください。");
+        setLotterySubmitting(false);
+        return;
+      }
+
+      setLotteryEntered(true);
+      setLotteryCount((prev) => (prev !== null ? prev + 1 : 1));
+    } finally {
+      setLotterySubmitting(false);
     }
   };
 
   const filteredCoupons =
     selectedArea === "すべて"
-      ? COUPONS
-      : COUPONS.filter((c) => c.area === selectedArea);
+      ? coupons
+      : coupons.filter((c) => c.area === selectedArea);
 
   return (
     <main className="mx-auto min-h-screen max-w-2xl bg-[#F7F5F0] px-4 pb-24 pt-6 text-[#2B2B28]">
@@ -127,13 +217,26 @@ export default function CouponsPage() {
         </Link>
       </div>
 
+      {statusMessage && (
+        <div className="mt-4 rounded-lg border border-[#E9D1C3] bg-[#FBF1EC] px-3.5 py-2.5 text-xs font-medium text-[#B86B43]">
+          {statusMessage}
+        </div>
+      )}
+
       {/* 抽選参加枠（クーポン表示とは独立） */}
       <section className="mt-5 rounded-xl border border-[#D7E0DA] bg-gradient-to-r from-[#EDF2EF] to-[#FAF8F5] p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <span className="inline-block rounded-md bg-[#FBF1EC] px-2 py-0.5 text-[10px] font-bold text-[#B86B43]">
-              今月の抽選キャンペーン
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="inline-block rounded-md bg-[#FBF1EC] px-2 py-0.5 text-[10px] font-bold text-[#B86B43]">
+                今月の抽選キャンペーン
+              </span>
+              {lotteryCount !== null && (
+                <span className="text-[11px] font-medium tabular-nums text-[#6B6A64]">
+                  現在の応募数：{lotteryCount}件
+                </span>
+              )}
+            </div>
             <h2 className="mt-1 text-sm font-bold text-[#2B2B28]">
               1,000円無料チケット 抽選参加枠
             </h2>
@@ -143,15 +246,19 @@ export default function CouponsPage() {
           </div>
           <button
             type="button"
-            disabled={lotteryEntered}
+            disabled={lotteryEntered || lotterySubmitting}
             onClick={handleEnterLottery}
             className={`shrink-0 rounded-lg px-5 py-2.5 text-xs font-bold transition-colors ${
               lotteryEntered
                 ? "cursor-not-allowed border border-[#D6CFC2] bg-[#EAE6DC] text-[#8E8B82]"
-                : "bg-[#B86B43] text-white hover:bg-[#9E5A36]"
+                : "bg-[#B86B43] text-white hover:bg-[#9E5A36] disabled:opacity-60"
             }`}
           >
-            {lotteryEntered ? "抽選エントリー済み" : "抽選に参加する"}
+            {lotteryEntered
+              ? "抽選エントリー済み"
+              : lotterySubmitting
+              ? "参加登録中..."
+              : "抽選に参加する"}
           </button>
         </div>
       </section>
@@ -179,76 +286,87 @@ export default function CouponsPage() {
 
       {/* クーポン一覧 */}
       <section className="mt-4 space-y-4">
-        {filteredCoupons.map((coupon) => {
-          const isUsed = usedCouponIds.includes(coupon.id);
-          return (
-            <article
-              key={coupon.id}
-              className={`rounded-xl border p-4 transition-colors ${
-                isUsed
-                  ? "border-[#DED9CE] bg-[#F2EFE8]"
-                  : "border-[#E6E1D6] bg-white"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-md px-2.5 py-0.5 text-[11px] font-medium ${
-                      coupon.badgeTone === "amber"
-                        ? "bg-[#FBF1EC] text-[#B86B43]"
-                        : "bg-[#EDF2EF] text-[#244B3E]"
-                    }`}
-                  >
-                    {coupon.badge}
-                  </span>
-                  {isUsed && (
-                    <span className="rounded-md bg-[#EAE6DC] px-2 py-0.5 text-[11px] font-bold text-[#6B6A64]">
-                      利用済み
+        {loading ? (
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-6 text-center text-xs text-[#6B6A64]">
+            クーポン情報を読み込み中...
+          </div>
+        ) : filteredCoupons.length === 0 ? (
+          <div className="rounded-xl border border-[#E6E1D6] bg-white p-6 text-center text-xs text-[#6B6A64]">
+            表示できるクーポンがありません。
+          </div>
+        ) : (
+          filteredCoupons.map((coupon) => {
+            const isUsed = usedCouponIds.includes(coupon.id);
+            return (
+              <article
+                key={coupon.id}
+                className={`rounded-xl border p-4 transition-colors ${
+                  isUsed
+                    ? "border-[#DED9CE] bg-[#F2EFE8]"
+                    : "border-[#E6E1D6] bg-white"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-md px-2.5 py-0.5 text-[11px] font-medium ${
+                        coupon.badgeTone === "amber"
+                          ? "bg-[#FBF1EC] text-[#B86B43]"
+                          : "bg-[#EDF2EF] text-[#244B3E]"
+                      }`}
+                    >
+                      {coupon.badge}
                     </span>
-                  )}
+                    {isUsed && (
+                      <span className="rounded-md bg-[#EAE6DC] px-2 py-0.5 text-[11px] font-bold text-[#6B6A64]">
+                        利用済み
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-[#6B6A64]">
+                    {coupon.area ? `${coupon.area} ｜ ` : ""}
+                    {coupon.category}
+                  </span>
                 </div>
-                <span className="text-[11px] text-[#6B6A64]">
-                  {coupon.area} ｜ {coupon.category}
-                </span>
-              </div>
 
-              <p
-                className={`mt-2.5 text-xs font-medium ${
-                  isUsed ? "text-[#8E8B82]" : "text-[#244B3E]"
-                }`}
-              >
-                {coupon.shopName}
-              </p>
-              <h3
-                className={`mt-0.5 text-sm font-bold leading-snug ${
-                  isUsed ? "text-[#8E8B82] line-through" : "text-[#2B2B28]"
-                }`}
-              >
-                {coupon.title}
-              </h3>
-              <p className="mt-1 text-xs text-[#6B6A64]">{coupon.description}</p>
-
-              <div className="mt-4 flex items-center justify-between border-t border-dashed border-[#E6E1D6] pt-3">
-                <span className="text-[11px] text-[#6B6A64]">
-                  有効期限：{coupon.validUntil}
-                </span>
-
-                <button
-                  type="button"
-                  disabled={isUsed}
-                  onClick={() => setModalCoupon(coupon)}
-                  className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
-                    isUsed
-                      ? "cursor-not-allowed bg-[#DED9CE] text-[#8E8B82]"
-                      : "bg-[#244B3E] text-white hover:bg-[#1C3A30]"
+                <p
+                  className={`mt-2.5 text-xs font-medium ${
+                    isUsed ? "text-[#8E8B82]" : "text-[#244B3E]"
                   }`}
                 >
-                  {isUsed ? "利用済み" : "店頭で提示して使う"}
-                </button>
-              </div>
-            </article>
-          );
-        })}
+                  {coupon.shopName}
+                </p>
+                <h3
+                  className={`mt-0.5 text-sm font-bold leading-snug ${
+                    isUsed ? "text-[#8E8B82] line-through" : "text-[#2B2B28]"
+                  }`}
+                >
+                  {coupon.title}
+                </h3>
+                <p className="mt-1 text-xs text-[#6B6A64]">{coupon.description}</p>
+
+                <div className="mt-4 flex items-center justify-between border-t border-dashed border-[#E6E1D6] pt-3">
+                  <span className="text-[11px] text-[#6B6A64]">
+                    有効期限：{coupon.validUntil}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={isUsed}
+                    onClick={() => setModalCoupon(coupon)}
+                    className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+                      isUsed
+                        ? "cursor-not-allowed bg-[#DED9CE] text-[#8E8B82]"
+                        : "bg-[#244B3E] text-white hover:bg-[#1C3A30]"
+                    }`}
+                  >
+                    {isUsed ? "利用済み" : "店頭で提示して使う"}
+                  </button>
+                </div>
+              </article>
+            );
+          })
+        )}
       </section>
 
       {/* 全画面ポップアップ確認モーダル */}
@@ -290,17 +408,19 @@ export default function CouponsPage() {
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
+                  disabled={confirmingUse}
                   onClick={() => setModalCoupon(null)}
-                  className="rounded-lg border border-[#E6E1D6] bg-white py-3 text-xs font-bold text-[#6B6A64] transition-colors hover:bg-[#FAF8F5]"
+                  className="rounded-lg border border-[#E6E1D6] bg-white py-3 text-xs font-bold text-[#6B6A64] transition-colors hover:bg-[#FAF8F5] disabled:opacity-60"
                 >
                   キャンセル
                 </button>
                 <button
                   type="button"
+                  disabled={confirmingUse}
                   onClick={handleConfirmUse}
-                  className="rounded-lg bg-[#244B3E] py-3 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+                  className="rounded-lg bg-[#244B3E] py-3 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30] disabled:opacity-60"
                 >
-                  はい（利用する）
+                  {confirmingUse ? "処理中..." : "はい（利用する）"}
                 </button>
               </div>
             </div>
