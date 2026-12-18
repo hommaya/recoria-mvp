@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import AuthGuard from '@/components/AuthGuard';
+import ShopQuizEditor from '@/components/ShopQuizEditor';
 
 type Shop = {
   id: string;
@@ -65,7 +66,7 @@ export default function ShopDashboardPage() {
   const [replyBody, setReplyBody] = useState('');
   const [sending, setSending] = useState(false);
   const [billingLogs, setBillingLogs] = useState<BillingLog[]>([]);
-  const [activeTab, setActiveTab] = useState<'chat' | 'insights' | 'billing'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'insights' | 'billing' | 'quiz'>('chat');
 
   useEffect(() => {
     const initShops = async () => {
@@ -264,9 +265,9 @@ export default function ShopDashboardPage() {
           </div>
         </section>
 
-        {/* 機能切り替えタブ */}
+        {/* 機能切り替えタブ（4タブ） */}
         <div className="px-4 pb-3">
-          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E6E1D6] bg-[#EAE6DC]/60 p-1 text-xs font-bold">
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#E6E1D6] bg-[#EAE6DC]/60 p-1 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setActiveTab('chat')}
@@ -276,7 +277,7 @@ export default function ShopDashboardPage() {
                   : 'text-[#6B6A64] hover:text-[#2B2B28]'
               }`}
             >
-              相談チャット ({requestIds.length})
+              相談 ({requestIds.length})
             </button>
             <button
               type="button"
@@ -287,7 +288,7 @@ export default function ShopDashboardPage() {
                   : 'text-[#6B6A64] hover:text-[#2B2B28]'
               }`}
             >
-              未入店理由分析
+              未入店分析
             </button>
             <button
               type="button"
@@ -298,7 +299,18 @@ export default function ShopDashboardPage() {
                   : 'text-[#6B6A64] hover:text-[#2B2B28]'
               }`}
             >
-              CPL課金明細
+              CPL明細
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('quiz')}
+              className={`rounded-lg py-2 transition-colors ${
+                activeTab === 'quiz'
+                  ? 'bg-white text-[#B86B43]'
+                  : 'text-[#6B6A64] hover:text-[#2B2B28]'
+              }`}
+            >
+              クイズ設定
             </button>
           </div>
         </div>
@@ -482,6 +494,13 @@ export default function ShopDashboardPage() {
                 );
               })
             )}
+          </section>
+        )}
+
+        {/* タブ4：クイズ設定（写真・設問・4択・豆知識） */}
+        {activeTab === 'quiz' && (
+          <section className="px-4">
+            <ShopQuizEditor />
           </section>
         )}
       </main>
