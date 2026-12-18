@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -10,6 +10,11 @@ const LAST_READ_KEY = 'recoria_consult_last_read_at';
 export function useUnreadConsultCount() {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   const fetchUnreadCount = useCallback(async () => {
     try {
@@ -43,13 +48,18 @@ export function useUnreadConsultCount() {
       }
       setUnreadCount(0);
     } else {
-      fetchUnreadCount();
+      void fetchUnreadCount();
     }
   }, [pathname, fetchUnreadCount]);
 
   useEffect(() => {
+    // SiteHeader と MobileBottomNav で同時利用しても衝突しないユニーク名を生成
+    const uniqueChannelName = `header-company-replies-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 9)}`;
+
     const channel = supabase
-      .channel('header-company-replies')
+      .channel(uniqueChannelName)
       .on(
         'postgres_changes',
         {
@@ -59,17 +69,17 @@ export function useUnreadConsultCount() {
           filter: 'sender_type=eq.company',
         },
         () => {
-          if (!pathname?.startsWith('/consult')) {
-            fetchUnreadCount();
+          if (!pathnameRef.current?.startsWith('/consult')) {
+            void fetchUnreadCount();
           }
         }
       )
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
-  }, [pathname, fetchUnreadCount]);
+  }, [fetchUnreadCount]);
 
   return unreadCount;
 }
