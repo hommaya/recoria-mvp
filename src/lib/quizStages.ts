@@ -11,28 +11,30 @@ export type StageOption = {
 };
 
 export type QuizStageConfig = {
-  stage: number; // 1..6
+  stage: number;
   badge: string;
   title: string;
   subtitle: string;
   barrierCategory: string;
   multiSelect: boolean;
-  options: StageOption[]; // 各STEP 12問（12選択肢）
+  options: StageOption[];
 };
 
 export function normalizeGenre(rawCategory?: string | null): GenreKey {
   const val = rawCategory || "";
   if (val.includes("買取")) return "買取専門店";
-  if (val.includes("飲食") || val.includes("カフェ") || val.includes("グルメ"))
+  if (val.includes("飲食") || val.includes("カフェ") || val.includes("グルメ")) {
     return "飲食・カフェ";
-  if (val.includes("リフォーム") || val.includes("住宅") || val.includes("工務"))
+  }
+  if (val.includes("リフォーム") || val.includes("住宅") || val.includes("工務")) {
     return "リフォーム・住宅";
-  if (val.includes("美容") || val.includes("整体") || val.includes("サロン"))
+  }
+  if (val.includes("美容") || val.includes("整体") || val.includes("サロン")) {
     return "美容・整体";
+  }
   return "一般";
 }
 
-// 12個の共通コード体系（業界ごとの表示ラベルをマッピング）
 const STAGE_1_LABELS: Record<GenreKey, string[]> = {
   "飲食・カフェ": [
     "店内の様子が外から見えない",
@@ -551,110 +553,34 @@ export const QUIZ_STAGES: QuizStageConfig[] = STAGE_META.map((m) => ({
   barrierCategory: m.barrierCategory,
   multiSelect: m.multiSelect,
   options: (m.labelsByGenre["一般"] || []).map((label, idx) => ({
-    code: `${m.prefix}_q${idx + 1}`, label, })), }));  export function getStageConfigForGenre( stageNumber: number, rawCategory?: string \vert{} null ): QuizStageConfig { const genre = normalizeGenre(rawCategory); const clamped = Math.min(Math.max(Number(stageNumber) \vert{}\vert{} 1, 1), 6); const meta = STAGE_META[clamped - 1]; const labels = meta.labelsByGenre[genre] \vert{}\vert{} meta.labelsByGenre["一般"];  return { stage: meta.stage, badge: meta.badge, title: meta.title, subtitle: meta.subtitle, barrierCategory: meta.barrierCategory, multiSelect: meta.multiSelect, options: labels.map((label, idx) => ({ code: `${meta.prefix}_q${idx + 1}`, label, })), }; }  export function getStageConfig(stageNumber: number): QuizStageConfig { return getStageConfigForGenre(stageNumber, "一般"); } ```  ---  ### 2. STEP6完了後にSTEP1へ戻るループ進行ヘルパー：`src/lib/analytics.ts`  `getShopProgression` と `advanceShopProgression` を、**`1 → 2 → 3 → 4 → 5 → 6 → 1` と循環（ループ）** するように更新します。`completed_stage` に累積回答回数（`0, 1, 2, 3, ...`）を保存する形にすれば、Supabase側で `completed_stage` カラムの型を `1〜6` に制限していてもしていなくても破綻しません（`nextStage = ((completedCount) \% 6) + 1`）。  ```ts import { supabase } from "@/lib/supabase";  export type QuizEventType = \vert{} "view" \vert{} "answer" \vert{} "trivia_scroll" \vert{} "trivia_click_detail" \vert{} "trivia_click_coupon" \vert{} "trivia_click_consult";  export type TrackQuizEventInput = { shopId: string; userKey: string; quizSlot?: number \vert{} null; stageNumber?: number \vert{} null; eventType: QuizEventType; triviaDwellMs?: number \vert{} null; triviaScrollPct?: number \vert{} null; creativeType?: string \vert{} null; triviaTheme?: string \vert{} null; acquisitionChannel?: string \vert{} null; };  const USER_KEY_STORAGE = "recoria_analytics_user_key";  export function getUserKey(authUserId?: string \vert{} null): string { if (authUserId && authUserId.trim() !== "") { return `user_${authUserId}`;
-  }
-  if (typeof window === "undefined") {
-    return "anon_ssr";
-  }
-  try {
-    const existing = window.localStorage.getItem(USER_KEY_STORAGE);
-    if (existing) return existing;
-    const created = `anon_${Date.now().toString(36)}_${Math.random()
-      .toString(36)
-      .slice(2, 9)}`;
-    window.localStorage.setItem(USER_KEY_STORAGE, created);
-    return created;
-  } catch {
-    return "anon_fallback";
-  }
+    code: `${m.prefix}_q${idx + 1}`,
+    label,
+  })),
+}));
+
+export function getStageConfigForGenre(
+  stageNumber: number,
+  rawCategory?: string | null
+): QuizStageConfig {
+  const genre = normalizeGenre(rawCategory);
+  const clamped = Math.min(Math.max(Number(stageNumber) || 1, 1), 6);
+  const meta = STAGE_META[clamped - 1];
+  const labels = meta.labelsByGenre[genre] || meta.labelsByGenre["一般"];
+
+  return {
+    stage: meta.stage,
+    badge: meta.badge,
+    title: meta.title,
+    subtitle: meta.subtitle,
+    barrierCategory: meta.barrierCategory,
+    multiSelect: meta.multiSelect,
+    options: labels.map((label, idx) => ({
+      code: `${meta.prefix}_q${idx + 1}`,
+      label,
+    })),
+  };
 }
 
-export async function trackQuizEvent(input: TrackQuizEventInput): Promise<void> {
-  try {
-    await supabase.from("quiz_engagement_events").insert({
-      shop_id: input.shopId,
-      user_key: input.userKey,
-      quiz_slot: input.quizSlot ?? 1,
-      stage_number: input.stageNumber ?? 1,
-      event_type: input.eventType,
-      trivia_dwell_ms: input.triviaDwellMs ?? null,
-      trivia_scroll_pct: input.triviaScrollPct ?? null,
-      creative_type: input.creativeType ?? "exterior_day",
-      trivia_theme: input.triviaTheme ?? "craft",
-      acquisition_channel: input.acquisitionChannel ?? "organic",
-    });
-  } catch {
-    // 計測エラー時は握りつぶしてUIをブロックしない
-  }
-}
-
-export type ShopProgressionState = {
-  completedCount: number; // 累積回答回数（0, 1, 2...）
-  currentRound: number; // 何周目か（1周目, 2周目...）
-  nextStage: number; // 1..6（6の次は1に戻る）
-};
-
-// 1→2→3→4→5→6→1 とループする次のSTEPを計算
-export function computeLoopStage(completedCount: number): {
-  currentRound: number;
-  nextStage: number;
-} {
-  const safeCount = Math.max(Number(completedCount) || 0, 0);
-  const currentRound = Math.floor(safeCount / 6) + 1;
-  const nextStage = (safeCount % 6) + 1;
-  return { currentRound, nextStage };
-}
-
-export async function getShopProgression(
-  shopId: string,
-  userKey: string
-): Promise<ShopProgressionState> {
-  try {
-    const { data, error } = await supabase
-      .from("user_shop_progression")
-      .select("completed_stage")
-      .eq("shop_id", shopId)
-      .eq("user_key", userKey)
-      .maybeSingle();
-
-    if (error || !data) {
-      return { completedCount: 0, currentRound: 1, nextStage: 1 };
-    }
-
-    const completedCount = Math.max(Number(data.completed_stage) || 0, 0);
-    const { currentRound, nextStage } = computeLoopStage(completedCount);
-    return { completedCount, currentRound, nextStage };
-  } catch {
-    return { completedCount: 0, currentRound: 1, nextStage: 1 };
-  }
-}
-
-export async function advanceShopProgression(
-  shopId: string,
-  userKey: string,
-  _justSubmittedStage?: number
-): Promise<ShopProgressionState> {
-  try {
-    const prev = await getShopProgression(shopId, userKey);
-    const nextCompletedCount = prev.completedCount + 1;
-
-    await supabase.from("user_shop_progression").upsert(
-      {
-        shop_id: shopId,
-        user_key: userKey,
-        completed_stage: nextCompletedCount,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "shop_id,user_key" }
-    );
-
-    const { currentRound, nextStage } = computeLoopStage(nextCompletedCount);
-    return {
-      completedCount: nextCompletedCount,
-      currentRound,
-      nextStage,
-    };
-  } catch {
-    return { completedCount: 1, currentRound: 1, nextStage: 2 };
-  }
+export function getStageConfig(stageNumber: number): QuizStageConfig {
+  return getStageConfigForGenre(stageNumber, "一般");
 }
