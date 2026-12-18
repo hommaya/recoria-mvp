@@ -6,6 +6,8 @@ import { supabase, getOrCreateVoterToken } from "@/lib/supabase";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
 type GenreKey = "買取専門店" | "飲食・カフェ" | "リフォーム・住宅" | "美容・整体" | "一般";
+type QuizPhase = "free" | "choice" | "revealed";
+type QuizOutcome = "free_correct" | "choice_correct" | "incorrect" | null;
 
 // ジャンル別の「入ったことがある人向け：気になること12択」
 const VISITED_CONCERNS_BY_GENRE: Record<GenreKey, string[]> = {
@@ -161,7 +163,13 @@ function mapToBarrierKeys(selectedLabels: string[]): BarrierKey[] {
   for (const label of selectedLabels) {
     if (label.includes("中") || label.includes("清潔") || label.includes("雰囲気")) {
       keys.add("no_interior_view");
-    } else if (label.includes("料金") || label.includes("値段") || label.includes("価格") || label.includes("相場") || label.includes("査定")) {
+    } else if (
+      label.includes("料金") ||
+      label.includes("値段") ||
+      label.includes("価格") ||
+      label.includes("相場") ||
+      label.includes("査定")
+    ) {
       keys.add("unclear_price");
     } else if (label.includes("営業") || label.includes("勧誘") || label.includes("引き止め")) {
       keys.add("hard_sell");
@@ -183,6 +191,10 @@ function normalizeGenre(rawCategory?: string | null): GenreKey {
   return "一般";
 }
 
+function normalizeName(str: string): string {
+  return str.toLowerCase().replace(/[\s ・＆&ー－]/g, "").trim();
+}
+
 const QUESTION_CHIPS = [
   "見るだけ・話を聞くだけでも大丈夫？",
   "最低いくらかかるか料金目安を知りたい",
@@ -196,9 +208,12 @@ export default function VoteAndQuizPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(true);
 
-  // クイズ＆演出ステート
+  // 2段階クイズ（free: 自由記述/わからない -> choice: 4択 -> revealed: 3秒演出＆豆知識）
+  const [quizPhase, setQuizPhase] = useState<QuizPhase>("free");
+  const [freeAnswerText, setFreeAnswerText] = useState("");
   const [selectedQuiz, setSelectedQuiz] = useState<number | null>(null);
-  const [quizRevealed, setQuizRevealed] = useState(false);
+  const [quizOutcome, setQuizOutcome] = useState<QuizOutcome>(null);
+  const [revealStarted, setRevealStarted] = useState(false);
 
   // 質問フロー（入店有無 → 詳細設問 → 12択複数回答）
   const [visitStatus, setVisitStatus] = useState<"visited" | "unvisited" | null>(null);
@@ -257,13 +272,42 @@ export default function VoteAndQuizPage() {
         : []
     : [];
 
-  // クイズがない店舗の場合は自動的に公開状態にする
   const hasQuiz = quizOptions.length > 0;
-  const isRevealed = quizRevealed || !hasQuiz;
+  const isRevealed = quizPhase === "revealed" || !hasQuiz;
+
+  // 正解・不正解問わず約3秒かけて全体像がゆっくり浮き出る演出を開始
+  const startThreeSecondReveal = (outcome: QuizOutcome) => {
+    setQuizOutcome(outcome);
+    setQuizPhase("revealed");
+    setRevealStarted(false);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setRevealStarted(true);
+      });
+    });
+  };
+
+  const handleFreeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentShop || !freeAnswerText.trim()) return;
+    const normInput = normalizeName(freeAnswerText);
+    const normShopName = normalizeName(currentShop.name);
+    const matched =
+      normShopName.includes(normInput) || normInput.includes(normShopName);
+
+    startThreeSecondReveal(matched ? "free_correct" : "incorrect");
+  };
+
+  const handleDontKnow = () => {
+    setQuizPhase("choice");
+  };
 
   const handleSelectQuiz = (idx: number) => {
+    if (!currentShop) return;
     setSelectedQuiz(idx);
-    setQuizRevealed(true);
+    const isCorrect = idx === currentShop.quiz_answer_index;
+    startThreeSecondReveal(isCorrect ? "choice_correct" : "incorrect");
   };
 
   const toggleReason = (label: string) => {
@@ -283,7 +327,6 @@ export default function VoteAndQuizPage() {
     if (!currentShop || !visitStatus) return;
     const token = getOrCreateVoterToken();
 
-    // 既存DB型（AwarenessStatus）にマッピング
     let mappedAwareness: AwarenessStatus = "curious_unvisited";
     if (visitStatus === "visited") {
       mappedAwareness = "visited";
@@ -328,8 +371,11 @@ export default function VoteAndQuizPage() {
   const handleNextShop = () => {
     setSubmitted(false);
     setRequestSent(false);
+    setQuizPhase("free");
+    setFreeAnswerText("");
     setSelectedQuiz(null);
-    setQuizRevealed(false);
+    setQuizOutcome(null);
+    setRevealStarted(false);
     setVisitStatus(null);
     setVisitFrequency("");
     setUnvisitedAwareness("");
@@ -369,6 +415,15 @@ export default function VoteAndQuizPage() {
       ? VISITED_CONCERNS_BY_GENRE[currentGenre]
       : UNVISITED_REASONS_BY_GENRE[currentGenre];
 
+  const revealHeading =
+    quizOutcome === "free_correct"
+      ? "大正解！店名がすぐ浮かびましたね"
+      : quizOutcome === "choice_correct"
+        ? "ピンときた！正解はこちらのお店です"
+        : quizOutcome === "incorrect"
+          ? "初見発見！全体像と豆知識をチェック"
+          : "PICK UP SHOP";
+
   return (
     <main className="mx-auto min-h-screen max-w-lg bg-[#F7F5F0] pb-24 text-[#2B2B28]">
       {/* サブバー（進捗とSHOP TOURリンク） */}
@@ -390,34 +445,52 @@ export default function VoteAndQuizPage() {
       </div>
 
       <div className="space-y-4 p-4">
-        {/* 店舗外観カード（回答前は店名を伏せてわくわく感を演出） */}
+        {/* クイズ＆店舗ビジュアルカード */}
         <section className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
-          <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#EAE6DC]">
+          <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#FAF8F5]">
+            {/* 回答前：白抜き窓枠＆拡大トリミング */}
             <img
               src={currentShop.exterior_image_url}
-              alt="地元のお店の外観"
+              alt="クイズのヒント画像"
               className={`h-full w-full object-cover transition-all duration-700 ${
-                isRevealed ? "scale-100 brightness-100" : "scale-105 brightness-95"
+                isRevealed ? "opacity-0 scale-100" : "scale-150 contrast-110"
               }`}
             />
+
             {!isRevealed && (
-              <div className="absolute inset-0 flex items-end bg-gradient-to-t from-black/60 via-black/10 to-transparent p-4">
-                <p className="text-sm font-bold text-white drop-shadow">
-                  このお店、どーこだ？クイズに答えて正解をチェック！
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/40 p-5">
+                <div className="h-28 w-52 rounded-xl border-4 border-white bg-transparent shadow-[0_0_0_999px_rgba(247,245,240,0.85)]" />
+              </div>
+            )}
+
+            {/* 回答後：約3秒かけて全体像がゆっくり浮き出る */}
+            <img
+              src={currentShop.exterior_image_url}
+              alt={currentShop.name}
+              style={{ transitionDuration: "3000ms" }}
+              className={`absolute inset-0 h-full w-full object-cover transition-all ease-out ${
+                isRevealed
+                  ? revealStarted
+                    ? "opacity-100 scale-100 blur-0"
+                    : "opacity-0 scale-105 blur-[2px]"
+                  : "opacity-0 pointer-events-none"
+              }`}
+            />
+
+            {!isRevealed && (
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/65 via-black/25 to-transparent p-3.5">
+                <p className="text-xs font-bold text-white drop-shadow">
+                  白抜き＆拡大ヒントから、どのお店か当ててみましょう！
                 </p>
               </div>
             )}
           </div>
 
-          {/* クイズ回答後のグラデーション正解＆店名リビール */}
+          {/* 回答後：グラデーション正解リビール＆豆知識 */}
           {isRevealed ? (
             <div className="bg-gradient-to-r from-[#244B3E] via-[#2F6150] to-[#B86B43] p-4 text-white transition-all duration-700">
               <p className="text-[11px] font-medium tracking-wider text-white/90">
-                {selectedQuiz === null
-                  ? "PICK UP SHOP"
-                  : selectedQuiz === currentShop.quiz_answer_index
-                    ? "正解！あなたはこのお店をご存知でした"
-                    : "正解はこちらのお店でした！"}
+                {revealHeading}
               </p>
               <h2 className="mt-1 text-xl font-bold tracking-wide text-white">
                 {currentShop.name}
@@ -431,28 +504,70 @@ export default function VoteAndQuizPage() {
           ) : (
             <div className="p-4">
               <p className="text-xs font-medium text-[#B86B43]">
-                まずはご当地クイズに答えてください
+                {quizPhase === "free"
+                  ? "まずは店名を自由記述で答えてみましょう（わからなければ4択へ）"
+                  : "4択から近いと思うお店を選んでください"}
               </p>
               <p className="mt-1 text-sm font-bold text-[#2B2B28]">
                 {currentShop.quiz_question}
               </p>
-              <div className="mt-3 space-y-2">
-                {quizOptions.map((opt: string, idx: number) => (
+
+              {/* 1段階目：自由記述 ＋ 「わからない」 */}
+              {quizPhase === "free" && (
+                <div className="mt-3 space-y-2.5">
+                  <form onSubmit={handleFreeSubmit} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={freeAnswerText}
+                      onChange={(e) => setFreeAnswerText(e.target.value)}
+                      placeholder="店名を入力してみてください"
+                      className="flex-1 rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#2B2B28] placeholder:text-[#9C9A92] focus:border-[#244B3E] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="shrink-0 rounded-lg bg-[#244B3E] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+                    >
+                      回答する
+                    </button>
+                  </form>
+
                   <button
-                    key={`${opt}-${idx}`}
                     type="button"
-                    onClick={() => handleSelectQuiz(idx)}
-                    className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2.5 text-left text-sm text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+                    onClick={handleDontKnow}
+                    className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] py-2.5 text-xs font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
                   >
-                    {opt}
+                    わからない（4択で見る）
                   </button>
-                ))}
-              </div>
+                </div>
+              )}
+
+              {/* 2段階目：「わからない」選択後の4択 */}
+              {quizPhase === "choice" && (
+                <div className="mt-3 space-y-2">
+                  {quizOptions.map((opt: string, idx: number) => (
+                    <button
+                      key={`${opt}-${idx}`}
+                      type="button"
+                      onClick={() => handleSelectQuiz(idx)}
+                      className="w-full rounded-lg border border-[#E6E1D6] bg-[#FAF8F5] px-3 py-2.5 text-left text-sm text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setQuizPhase("free")}
+                    className="w-full pt-1 text-center text-xs text-[#6B6A64] hover:text-[#244B3E]"
+                  >
+                    ← 自由記述に戻る
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
 
-        {/* クイズ回答後に始まる質問フロー */}
+        {/* クイズ回答後に自然につながるアンケートフロー */}
         {isRevealed && !submitted && (
           <form
             onSubmit={handleVoteSubmit}
@@ -461,7 +576,7 @@ export default function VoteAndQuizPage() {
             {/* STEP 1: 入店経験の有無 */}
             <div>
               <label className="block text-xs font-bold text-[#2B2B28]">
-                Q1. このお店に入ったことがありますか？
+                Q1. このお店（{currentShop.name}）に入ったことはありますか？
               </label>
               <div className="mt-2 grid grid-cols-2 gap-2.5">
                 <button
@@ -597,7 +712,9 @@ export default function VoteAndQuizPage() {
                       <button
                         key={item.val}
                         type="button"
-                        onClick={() => setWantsVideo(item.val as "yes_request" | "maybe" | "no")}
+                        onClick={() =>
+                          setWantsVideo(item.val as "yes_request" | "maybe" | "no")
+                        }
                         className={`rounded-lg border px-2 py-2.5 font-medium transition-colors ${
                           wantsVideo === item.val
                             ? "border-[#244B3E] bg-[#EDF2EF] text-[#244B3E]"
@@ -652,7 +769,9 @@ export default function VoteAndQuizPage() {
         {submitted && (
           <section className="space-y-4 rounded-xl border border-[#E6E1D6] bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#2B2B28]">みんなのリアルタイム本音グラフ</h3>
+              <h3 className="text-sm font-bold text-[#2B2B28]">
+                みんなのリアルタイム本音グラフ
+              </h3>
               <span className="text-xs font-medium text-[#244B3E] tabular-nums">
                 累計 {currentStats?.total_votes ?? 1} 票 ／ リクエスト{" "}
                 {currentStats?.request_count ?? 0} 件
@@ -666,7 +785,9 @@ export default function VoteAndQuizPage() {
                   <div key={row.label} className="space-y-1">
                     <div className="flex justify-between text-xs">
                       <span className="text-[#2B2B28]">{row.label}</span>
-                      <span className="font-bold text-[#244B3E] tabular-nums">{pct}%</span>
+                      <span className="font-bold text-[#244B3E] tabular-nums">
+                        {pct}%
+                      </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-[#EDF2EF]">
                       <div
