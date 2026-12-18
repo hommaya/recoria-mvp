@@ -199,7 +199,7 @@ export default function ShopDashboardPage() {
       <main className="mx-auto min-h-screen max-w-2xl bg-[#F7F5F0] pb-24 text-[#2B2B28]">
         {/* ヘッダー */}
         <header className="sticky top-0 z-20 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold tracking-widest text-[#244B3E]">
                 RECORIA FOR BUSINESS
@@ -208,7 +208,19 @@ export default function ShopDashboardPage() {
                 加盟店管理ダッシュボード
               </h1>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <Link
+                href="/admin/billing"
+                className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+              >
+                CPL管理
+              </Link>
+              <Link
+                href="/admin/insights"
+                className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+              >
+                全体分析
+              </Link>
               <Link
                 href="/consult"
                 className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#6B6A64] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
@@ -217,7 +229,7 @@ export default function ShopDashboardPage() {
               </Link>
               <Link
                 href="/"
-                className="rounded-md border border-[#E6E1D6] bg-white px-3 py-1.5 text-xs font-medium text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
+                className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#2B2B28] transition-colors hover:border-[#244B3E] hover:text-[#244B3E]"
               >
                 ← トップ
               </Link>
@@ -408,7 +420,7 @@ export default function ShopDashboardPage() {
 
         {/* タブ2：未入店理由データ分析 */}
         {activeTab === 'insights' && (
-          <section className="px-4">
+          <section className="space-y-3 px-4">
             <div className="space-y-4 rounded-xl border border-[#E6E1D6] bg-white p-4">
               <div>
                 <h2 className="text-sm font-bold text-[#2B2B28]">
@@ -450,6 +462,15 @@ export default function ShopDashboardPage() {
                 </p>
               </div>
             </div>
+
+            {/* 全体分析（クイズ認知度レポート含む）への導線 */}
+            <Link
+              href="/admin/insights"
+              className="flex items-center justify-between rounded-xl border border-[#E6E1D6] bg-white px-4 py-3 text-xs font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+            >
+              <span>エリア全体の未入店理由・クイズ認知度レポートを開く</span>
+              <span>→</span>
+            </Link>
           </section>
         )}
 
@@ -494,6 +515,15 @@ export default function ShopDashboardPage() {
                 );
               })
             )}
+
+            {/* 全体CPL管理への導線 */}
+            <Link
+              href="/admin/billing"
+              className="mt-1 flex items-center justify-between rounded-xl border border-[#E6E1D6] bg-white px-4 py-3 text-xs font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
+            >
+              <span>全店舗のCPL課金管理画面を開く</span>
+              <span>→</span>
+            </Link>
           </section>
         )}
 
