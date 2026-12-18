@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { getLotteryState, consumeLotteryTicket } from "@/lib/lottery";
 
 type ShopJoined = {
   id: string;
@@ -82,12 +83,18 @@ export default function CouponsPage() {
   const [lotteryEntered, setLotteryEntered] = useState(false);
   const [lotterySubmitting, setLotterySubmitting] = useState(false);
   const [lotteryCount, setLotteryCount] = useState<number | null>(null);
+  const [todayQuizCount, setTodayQuizCount] = useState(0);
+  const [ticketBalance, setTicketBalance] = useState(0);
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
   useEffect(() => {
     const token = getOrCreateClientToken();
     setClientToken(token);
+
+    const { todayCount, tickets } = getLotteryState();
+    setTodayQuizCount(todayCount);
+    setTicketBalance(tickets);
 
     const loadCouponsAndState = async () => {
       setLoading(true);
@@ -165,7 +172,7 @@ export default function CouponsPage() {
   };
 
   const handleEnterLottery = async () => {
-    if (lotteryEntered || lotterySubmitting) return;
+    if (lotteryEntered || lotterySubmitting || ticketBalance <= 0) return;
     setLotterySubmitting(true);
     setStatusMessage("");
 
@@ -185,6 +192,12 @@ export default function CouponsPage() {
         return;
       }
 
+      // チケットを1枚消費して残高を更新
+      const consumed = consumeLotteryTicket();
+      if (consumed) {
+        setTicketBalance((prev) => Math.max(prev - 1, 0));
+      }
+
       setLotteryEntered(true);
       setLotteryCount((prev) => (prev !== null ? prev + 1 : 1));
     } finally {
@@ -196,6 +209,8 @@ export default function CouponsPage() {
     selectedArea === "すべて"
       ? coupons
       : coupons.filter((c) => c.area === selectedArea);
+
+  const remainingForNextTicket = 3 - (todayQuizCount % 3);
 
   return (
     <main className="mx-auto min-h-screen max-w-2xl bg-[#F7F5F0] px-4 pb-24 pt-6 text-[#2B2B28]">
@@ -223,13 +238,16 @@ export default function CouponsPage() {
         </div>
       )}
 
-      {/* 抽選参加枠（クーポン表示とは独立） */}
+      {/* 抽選参加枠（クイズ回答チケット連動） */}
       <section className="mt-5 rounded-xl border border-[#D7E0DA] bg-gradient-to-r from-[#EDF2EF] to-[#FAF8F5] p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-block rounded-md bg-[#FBF1EC] px-2 py-0.5 text-[10px] font-bold text-[#B86B43]">
                 今月の抽選キャンペーン
+              </span>
+              <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#244B3E] border border-[#C9D6CE]">
+                保有チケット：{ticketBalance}枚
               </span>
               {lotteryCount !== null && (
                 <span className="text-[11px] font-medium tabular-nums text-[#6B6A64]">
@@ -237,29 +255,43 @@ export default function CouponsPage() {
                 </span>
               )}
             </div>
-            <h2 className="mt-1 text-sm font-bold text-[#2B2B28]">
+            <h2 className="mt-1.5 text-sm font-bold text-[#2B2B28]">
               1,000円無料チケット 抽選参加枠
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[#6B6A64]">
-              下のボタンを1回押すだけで、今月の地元クーポン抽選に参加できます。
+              {lotteryEntered
+                ? "今月の抽選へのエントリーが完了しています。"
+                : ticketBalance > 0
+                ? "クイズ回答で獲得したチケットを1枚使って、抽選に参加できます。"
+                : `クイズを3問回答すると抽選チケットを1枚獲得できます（本日 ${todayQuizCount}問／あと ${remainingForNextTicket}問）。`}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={lotteryEntered || lotterySubmitting}
-            onClick={handleEnterLottery}
-            className={`shrink-0 rounded-lg px-5 py-2.5 text-xs font-bold transition-colors ${
-              lotteryEntered
-                ? "cursor-not-allowed border border-[#D6CFC2] bg-[#EAE6DC] text-[#8E8B82]"
-                : "bg-[#B86B43] text-white hover:bg-[#9E5A36] disabled:opacity-60"
-            }`}
-          >
-            {lotteryEntered
-              ? "抽選エントリー済み"
-              : lotterySubmitting
-              ? "参加登録中..."
-              : "抽選に参加する"}
-          </button>
+
+          {lotteryEntered ? (
+            <button
+              type="button"
+              disabled
+              className="shrink-0 cursor-not-allowed rounded-lg border border-[#D6CFC2] bg-[#EAE6DC] px-5 py-2.5 text-xs font-bold text-[#8E8B82]"
+            >
+              抽選エントリー済み
+            </button>
+          ) : ticketBalance > 0 ? (
+            <button
+              type="button"
+              disabled={lotterySubmitting}
+              onClick={handleEnterLottery}
+              className="shrink-0 rounded-lg bg-[#B86B43] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#9E5A36] disabled:opacity-60"
+            >
+              {lotterySubmitting ? "参加登録中..." : "チケット1枚で抽選に参加"}
+            </button>
+          ) : (
+            <Link
+              href="/"
+              className="shrink-0 rounded-lg bg-[#244B3E] px-5 py-2.5 text-center text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+            >
+              クイズでチケットを獲得 →
+            </Link>
+          )}
         </div>
       </section>
 
