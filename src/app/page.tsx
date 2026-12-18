@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase, getOrCreateVoterToken } from "@/lib/supabase";
 import { getLotteryState, recordQuizAnswerAndCheckTicket } from "@/lib/lottery";
-import { getStageConfig } from "@/lib/quizStages";
+import { getStageConfigForGenre, normalizeGenre, type GenreKey } from "@/lib/quizStages";
 import {
   advanceShopProgression,
   getShopProgression,
@@ -13,7 +13,6 @@ import {
 } from "@/lib/analytics";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
-type GenreKey = "買取専門店" | "飲食・カフェ" | "リフォーム・住宅" | "美容・整体" | "一般";
 type QuizPhase = "free" | "choice" | "revealed";
 type QuizOutcome = "free_correct" | "choice_correct" | "incorrect" | null;
 
@@ -198,7 +197,7 @@ function mapToBarrierKeys(selectedLabels: string[]): BarrierKey[] {
       label.includes("価格") ||
       label.includes("相場") ||
       label.includes("査定") ||
-      label.includes("追加料金")
+      label.includes("追加費用")
     ) {
       keys.add("unclear_price");
     } else if (
@@ -221,15 +220,6 @@ function mapToBarrierKeys(selectedLabels: string[]): BarrierKey[] {
     }
   }
   return Array.from(keys);
-}
-
-function normalizeGenre(rawCategory?: string | null): GenreKey {
-  const val = rawCategory || "";
-  if (val.includes("買取")) return "買取専門店";
-  if (val.includes("飲食") || val.includes("カフェ") || val.includes("グルメ")) return "飲食・カフェ";
-  if (val.includes("リフォーム") || val.includes("住宅") || val.includes("工務")) return "リフォーム・住宅";
-  if (val.includes("美容") || val.includes("整体") || val.includes("サロン")) return "美容・整体";
-  return "一般";
 }
 
 function normalizeName(str: string): string {
@@ -258,8 +248,9 @@ export default function VoteAndQuizPage() {
   const [quizOutcome, setQuizOutcome] = useState<QuizOutcome>(null);
   const [revealStarted, setRevealStarted] = useState(false);
 
-  // 6段階プログレッシブ進行度（未回答なら1、1回回答済みなら2…最大6）
-  const [completedStage, setCompletedStage] = useState<number>(0);
+  // 6段階ループ進行度（1→2→3→4→5→6→1と循環し、何周目かも管理）
+  const [completedCount, setCompletedCount] = useState<number>(0);
+  const [currentRound, setCurrentRound] = useState<number>(1);
   const [activeStage, setActiveStage] = useState<number>(1);
   const [selectedStageCodes, setSelectedStageCodes] = useState<string[]>([]);
 
@@ -337,7 +328,7 @@ export default function VoteAndQuizPage() {
   const currentGenre = normalizeGenre(currentShop?.category);
   const isRevealed = quizPhase === "revealed";
 
-  // 対象店舗の6段階進行度を取得＆表示イベント記録
+  // 対象店舗の6段階ループ進行度を取得＆表示イベント記録
   useEffect(() => {
     if (!currentShopId) return;
     let active = true;
@@ -347,7 +338,8 @@ export default function VoteAndQuizPage() {
         const prog = await getShopProgression(currentShopId, userKey);
         if (!active) return;
 
-        setCompletedStage(prog.completedStage);
+        setCompletedCount(prog.completedCount);
+        setCurrentRound(prog.currentRound);
         setActiveStage(prog.nextStage);
         setSelectedStageCodes([]);
 
@@ -363,7 +355,8 @@ export default function VoteAndQuizPage() {
         });
       } catch {
         if (!active) return;
-        setCompletedStage(0);
+        setCompletedCount(0);
+        setCurrentRound(1);
         setActiveStage(1);
       }
     };
@@ -498,7 +491,7 @@ export default function VoteAndQuizPage() {
     );
   };
 
-  const stageConfig = getStageConfig(activeStage);
+  const stageConfig = getStageConfigForGenre(activeStage, currentShop?.category);
 
   const toggleStageCode = (code: string) => {
     if (!stageConfig.multiSelect) {
@@ -582,8 +575,13 @@ export default function VoteAndQuizPage() {
           selected_codes: codesToSave,
         });
 
-        await advanceShopProgression(currentShop.id, userKey, stageConfig.stage);
-        setCompletedStage(stageConfig.stage);
+        const nextProg = await advanceShopProgression(
+          currentShop.id,
+          userKey,
+          stageConfig.stage
+        );
+        setCompletedCount(nextProg.completedCount);
+        setCurrentRound(nextProg.currentRound);
       } catch {
         // 細分化テーブル未作成時でも投票完了フローを継続
       }
@@ -604,7 +602,7 @@ export default function VoteAndQuizPage() {
       const extraChips = [
         visitStatus === "visited"
           ? `入店経験あり（${visitFrequency || "回数未選択"}）`
-          : `未入店（STEP ${stageConfig.stage}/6・${unvisitedAwareness || "状況未選択"}）`,
+          : `未入店（${currentRound}周目 STEP ${stageConfig.stage}/6・${unvisitedAwareness || "状況未選択"}）`,
         ...selectedChips,
       ];
       await supabase.from("video_requests").insert({
@@ -686,6 +684,8 @@ export default function VoteAndQuizPage() {
         : quizOutcome === "incorrect"
           ? "初見発見！全体像と豆知識をチェック"
           : "PICK UP SHOP";
+
+  const nextStagePreview = (activeStage % 6) + 1;
 
   return (
     <main className="mx-auto min-h-screen max-w-lg bg-[#F7F5F0] pb-24 text-[#2B2B28]">
@@ -926,7 +926,7 @@ export default function VoteAndQuizPage() {
               </div>
             )}
 
-            {/* STEP 2B: 未入店 → 認知状況 ＋ 6段階プログレッシブ細分化設問 */}
+            {/* STEP 2B: 未入店 → 認知状況 ＋ 6段階ループ細分化設問（各12問） */}
             {visitStatus === "unvisited" && (
               <div className="space-y-4">
                 <div>
@@ -956,16 +956,14 @@ export default function VoteAndQuizPage() {
                   </div>
                 </div>
 
-                {/* 1度目の回答を終えた人だけが次回以降で細分化ステップへ進めるブロック */}
+                {/* STEP1→STEP6→STEP1（2周目以降）で循環する細分化ブロック */}
                 <div className="rounded-lg border border-[#C9D6CE] bg-[#F7F5F0] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white">
                       {stageConfig.badge}
                     </span>
-                    <span className="text-[10px] font-medium text-[#6B6A64]">
-                      {completedStage === 0
-                        ? "※ 初回回答で次回投稿の細分化設問が解放"
-                        : `解放済みステップ: ${completedStage + 1}/6`}
+                    <span className="text-[10px] font-medium text-[#6B6A64] tabular-nums">
+                      {currentRound}周目（累積{completedCount}回）→ 次回はSTEP {nextStagePreview}
                     </span>
                   </div>
                   <p className="mt-2 text-xs font-bold text-[#2B2B28]">
