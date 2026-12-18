@@ -118,50 +118,84 @@ export default function AdminInsightsPage() {
   const [billingLogs, setBillingLogs] = useState<BillingLog[]>([]);
 
   useEffect(() => {
+    let active = true;
+
     const fetchAll = async () => {
       setLoading(true);
-      const [
-        shopRes,
-        statsRes,
-        eventRes,
-        detailRes,
-        progRes,
-        actionRes,
-        billRes,
-      ] = await Promise.all([
-        supabase.from('shops').select('id, name, area, category, genre'),
-        supabase.from('shop_stats').select('*'),
-        supabase
-          .from('quiz_engagement_events')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(4000),
-        supabase
-          .from('unvisited_barrier_details')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(4000),
-        supabase.from('user_shop_progression').select('shop_id, user_key, completed_stage'),
-        supabase
-          .from('shop_improvement_actions')
-          .select('*')
-          .order('executed_at', { ascending: false }),
-        supabase
-          .from('cpl_billing_logs')
-          .select('id, shop_id, unit_price_jpy, billing_status'),
-      ]);
+      try {
+        const [
+          shopRes,
+          statsRes,
+          eventRes,
+          detailRes,
+          progRes,
+          actionRes,
+          billRes,
+        ] = await Promise.all([
+          supabase.from('shops').select('id, name, area, category, genre'),
+          supabase.from('shop_stats').select('*'),
+          supabase
+            .from('quiz_engagement_events')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(4000),
+          supabase
+            .from('unvisited_barrier_details')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(4000),
+          supabase
+            .from('user_shop_progression')
+            .select('shop_id, user_key, completed_stage'),
+          supabase
+            .from('shop_improvement_actions')
+            .select('*')
+            .order('executed_at', { ascending: false }),
+          supabase
+            .from('cpl_billing_logs')
+            .select('id, shop_id, unit_price_jpy, billing_status'),
+        ]);
 
-      setShops((shopRes.data || []) as Shop[]);
-      setStatsList((statsRes.data || []) as ShopStats[]);
-      setEvents((eventRes.data || []) as EngagementEvent[]);
-      setBarrierDetails((detailRes.data || []) as BarrierDetail[]);
-      setProgressions((progRes.data || []) as ProgressionRow[]);
-      setActions((actionRes.data || []) as ImprovementAction[]);
-      setBillingLogs((billRes.data || []) as BillingLog[]);
-      setLoading(false);
+        if (!active) return;
+
+        setShops(!shopRes.error && Array.isArray(shopRes.data) ? (shopRes.data as Shop[]) : []);
+        setStatsList(
+          !statsRes.error && Array.isArray(statsRes.data) ? (statsRes.data as ShopStats[]) : []
+        );
+        setEvents(
+          !eventRes.error && Array.isArray(eventRes.data)
+            ? (eventRes.data as EngagementEvent[])
+            : []
+        );
+        setBarrierDetails(
+          !detailRes.error && Array.isArray(detailRes.data)
+            ? (detailRes.data as BarrierDetail[])
+            : []
+        );
+        setProgressions(
+          !progRes.error && Array.isArray(progRes.data)
+            ? (progRes.data as ProgressionRow[])
+            : []
+        );
+        setActions(
+          !actionRes.error && Array.isArray(actionRes.data)
+            ? (actionRes.data as ImprovementAction[])
+            : []
+        );
+        setBillingLogs(
+          !billRes.error && Array.isArray(billRes.data)
+            ? (billRes.data as BillingLog[])
+            : []
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
     };
 
     void fetchAll();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const areas = useMemo(() => {
@@ -331,7 +365,7 @@ export default function AdminInsightsPage() {
       .sort((a, b) => b.totalVotes - a.totalVotes);
   }, [filteredShops, statsList]);
 
-  // ループ累積（1周目/2周目…）を踏まえた進行度＆STEP1〜STEP6ごとの12問分析
+  // 6段階ループ累積（1周目→6周目→STEP1へ戻る循環）＆STEP1〜STEP6（各12問）ごとの回答分析
   const stageAnalysis = useMemo(() => {
     const totalSubmissions = filteredProgressions.reduce(
       (sum, p) => sum + Math.max(Number(p.completed_stage) || 0, 0),
@@ -354,7 +388,8 @@ export default function AdminInsightsPage() {
     filteredDetails.forEach((d) => {
       const stNum = Math.min(Math.max(Number(d.stage_number) || 1, 1), 6);
       stageSubmissionsCount[stNum] = (stageSubmissionsCount[stNum] || 0) + 1;
-      (d.selected_codes || []).forEach((code) => {
+      const codes = Array.isArray(d.selected_codes) ? d.selected_codes : [];
+      codes.forEach((code) => {
         if (code === 'overview_submitted') return;
         codeFreq[code] = (codeFreq[code] || 0) + 1;
       });
@@ -369,13 +404,15 @@ export default function AdminInsightsPage() {
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
-    const genreKeyForBreakdown =
-      selectedGenreFilter === 'ALL' ? '一般' : selectedGenreFilter;
+    // 選択された業界があればその業界の12問ラベルを表示。全業界の場合は絞り込み店舗の代表業態（なければ「一般」）を使用
+    const effectiveGenre =
+      selectedGenreFilter !== 'ALL'
+        ? selectedGenreFilter
+        : filteredShops[0]?.category || filteredShops[0]?.genre || '一般';
 
     const perStageBreakdown = [1, 2, 3, 4, 5, 6].map((stNum) => {
-      const cfg = getStageConfigForGenre(stNum, genreKeyForBreakdown);
+      const cfg = getStageConfigForGenre(stNum, effectiveGenre);
       const rows = cfg.options.map((opt, idx) => {
-        // 新しいコード体系（s1_q1..s6_q12）と過去互換コードの両方を集計
         const directCount = codeFreq[opt.code] || 0;
         const legacyCode = `stage${stNum}_q${idx + 1}`;
         const legacyCount = codeFreq[legacyCode] || 0;
@@ -408,8 +445,9 @@ export default function AdminInsightsPage() {
       multiRoundUsers,
       topCodes,
       perStageBreakdown,
+      effectiveGenre,
     };
-  }, [filteredProgressions, filteredDetails, selectedGenreFilter]);
+  }, [filteredProgressions, filteredDetails, selectedGenreFilter, filteredShops]);
 
   const slotPerformance = useMemo(() => {
     return [1, 2, 3].map((slot) => {
@@ -734,9 +772,7 @@ export default function AdminInsightsPage() {
                       STEP別・質問（各12問）ごとの回答分析
                     </h2>
                     <p className="mt-0.5 text-xs text-[#6B6A64]">
-                      表示中の業界（
-                      {selectedGenreFilter === 'ALL' ? '全業界/標準12問' : selectedGenreFilter}
-                      ）の設問ラベルと、各ステップでの選択票数・割合を表示します。
+                      表示中の業界（{stageAnalysis.effectiveGenre}）の設問ラベルと、ループ累積を含む各質問（Q1〜Q12）の回答数・割合を表示します。
                     </p>
                   </div>
 
@@ -756,7 +792,7 @@ export default function AdminInsightsPage() {
                         </div>
                         <div className="text-right text-[11px] tabular-nums text-[#6B6A64]">
                           <p>
-                            ステップ回答{' '}
+                            累積回答{' '}
                             <strong className="text-[#244B3E]">
                               {stBlock.submissionsCount}件
                             </strong>
