@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import AuthGuard from '@/components/AuthGuard';
-import { QUIZ_STAGES } from '@/lib/quizStages';
+import { QUIZ_STAGES, getStageConfigForGenre } from '@/lib/quizStages';
 
 type Shop = {
   id: string;
@@ -77,7 +77,6 @@ type BillingLog = {
   billing_status: 'pending' | 'billable' | 'waived' | 'invoiced';
 };
 
-// コード → 日本語ラベルの辞書を quizStages から生成
 const BARRIER_LABEL_MAP: Record<string, string> = QUIZ_STAGES.reduce(
   (acc, stage) => {
     stage.options.forEach((opt) => {
@@ -105,9 +104,10 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
 export default function AdminInsightsPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'area' | 'stages' | 'roi'>(
-    'overview'
+    'stages'
   );
   const [selectedArea, setSelectedArea] = useState<string>('ALL');
+  const [selectedGenreFilter, setSelectedGenreFilter] = useState<string>('ALL');
 
   const [shops, setShops] = useState<Shop[]>([]);
   const [statsList, setStatsList] = useState<ShopStats[]>([]);
@@ -135,12 +135,12 @@ export default function AdminInsightsPage() {
           .from('quiz_engagement_events')
           .select('*')
           .order('created_at', { ascending: false })
-          .limit(3000),
+          .limit(4000),
         supabase
           .from('unvisited_barrier_details')
           .select('*')
           .order('created_at', { ascending: false })
-          .limit(3000),
+          .limit(4000),
         supabase.from('user_shop_progression').select('shop_id, user_key, completed_stage'),
         supabase
           .from('shop_improvement_actions')
@@ -170,9 +170,14 @@ export default function AdminInsightsPage() {
   }, [shops]);
 
   const filteredShops = useMemo(() => {
-    if (selectedArea === 'ALL') return shops;
-    return shops.filter((s) => s.area === selectedArea);
-  }, [shops, selectedArea]);
+    return shops.filter((s) => {
+      const matchArea = selectedArea === 'ALL' || s.area === selectedArea;
+      const rawCat = s.category || s.genre || '一般';
+      const matchGenre =
+        selectedGenreFilter === 'ALL' || rawCat.includes(selectedGenreFilter);
+      return matchArea && matchGenre;
+    });
+  }, [shops, selectedArea, selectedGenreFilter]);
 
   const shopIdSet = useMemo(
     () => new Set(filteredShops.map((s) => s.id)),
@@ -212,7 +217,6 @@ export default function AdminInsightsPage() {
     [billingLogs, shopIdSet]
   );
 
-  // 1. 全体KPI（豆知識滞在時間・スクロール率・CTA遷移率・総票数）
   const kpi = useMemo(() => {
     const totalVotes = filteredStats.reduce((sum, s) => sum + (s.total_votes || 0), 0);
     const totalRequests = filteredStats.reduce(
@@ -273,7 +277,6 @@ export default function AdminInsightsPage() {
     };
   }, [filteredStats, filteredEvents, filteredBilling]);
 
-  // 2. エリア別の未入店理由ワースト1ランキング
   const areaBarrierRanking = useMemo(() => {
     const map: Record<
       string,
@@ -328,17 +331,29 @@ export default function AdminInsightsPage() {
       .sort((a, b) => b.totalVotes - a.totalVotes);
   }, [filteredShops, statsList]);
 
-  // 3. 6段階プログレッシブ進行度分布 & 細分化理由トップ10
-  const stageStats = useMemo(() => {
-    const counts = [0, 0, 0, 0, 0, 0];
-    filteredProgressions.forEach((p) => {
-      const idx = Math.min(Math.max(p.completed_stage, 1), 6) - 1;
-      counts[idx] += 1;
-    });
-    const totalUsers = filteredProgressions.length;
+  // ループ累積（1周目/2周目…）を踏まえた進行度＆STEP1〜STEP6ごとの12問分析
+  const stageAnalysis = useMemo(() => {
+    const totalSubmissions = filteredProgressions.reduce(
+      (sum, p) => sum + Math.max(Number(p.completed_stage) || 0, 0),
+      0
+    );
+    const multiRoundUsers = filteredProgressions.filter(
+      (p) => (Number(p.completed_stage) || 0) >= 6
+    ).length;
 
     const codeFreq: Record<string, number> = {};
+    const stageSubmissionsCount: Record<number, number> = {
+      1: 0,
+      2: 0,
+      3: 0,
+      4: 0,
+      5: 0,
+      6: 0,
+    };
+
     filteredDetails.forEach((d) => {
+      const stNum = Math.min(Math.max(Number(d.stage_number) || 1, 1), 6);
+      stageSubmissionsCount[stNum] = (stageSubmissionsCount[stNum] || 0) + 1;
       (d.selected_codes || []).forEach((code) => {
         if (code === 'overview_submitted') return;
         codeFreq[code] = (codeFreq[code] || 0) + 1;
@@ -354,10 +369,48 @@ export default function AdminInsightsPage() {
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
-    return { counts, totalUsers, topCodes };
-  }, [filteredProgressions, filteredDetails]);
+    const genreKeyForBreakdown =
+      selectedGenreFilter === 'ALL' ? '一般' : selectedGenreFilter;
 
-  // 4. 広告枠ランク（1問目¥10,000 / 2問目¥7,500 / 3問目¥5,000）別 ROI比較
+    const perStageBreakdown = [1, 2, 3, 4, 5, 6].map((stNum) => {
+      const cfg = getStageConfigForGenre(stNum, genreKeyForBreakdown);
+      const rows = cfg.options.map((opt, idx) => {
+        // 新しいコード体系（s1_q1..s6_q12）と過去互換コードの両方を集計
+        const directCount = codeFreq[opt.code] || 0;
+        const legacyCode = `stage${stNum}_q${idx + 1}`;
+        const legacyCount = codeFreq[legacyCode] || 0;
+        const count = directCount + legacyCount;
+        return {
+          qNumber: idx + 1,
+          code: opt.code,
+          label: opt.label,
+          count,
+        };
+      });
+
+      const totalOptionSelections = rows.reduce((s, r) => s + r.count, 0);
+      const sortedRows = [...rows].sort((a, b) => b.count - a.count);
+
+      return {
+        stage: stNum,
+        badge: cfg.badge,
+        title: cfg.title,
+        subtitle: cfg.subtitle,
+        submissionsCount: stageSubmissionsCount[stNum] || 0,
+        totalOptionSelections,
+        rows: sortedRows,
+      };
+    });
+
+    return {
+      totalPairs: filteredProgressions.length,
+      totalSubmissions,
+      multiRoundUsers,
+      topCodes,
+      perStageBreakdown,
+    };
+  }, [filteredProgressions, filteredDetails, selectedGenreFilter]);
+
   const slotPerformance = useMemo(() => {
     return [1, 2, 3].map((slot) => {
       const slotEvents = filteredEvents.filter((e) => e.quiz_slot === slot);
@@ -377,7 +430,6 @@ export default function AdminInsightsPage() {
   return (
     <AuthGuard>
       <main className="mx-auto min-h-screen max-w-4xl bg-[#F7F5F0] pb-24 text-[#2B2B28]">
-        {/* ヘッダー */}
         <header className="sticky top-0 z-20 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 px-4 py-3 backdrop-blur-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -404,21 +456,39 @@ export default function AdminInsightsPage() {
             </div>
           </div>
 
-          {/* エリア絞り込み & タブ */}
+          {/* エリア・業界絞り込み & タブ */}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-medium text-[#6B6A64]">対象エリア:</span>
-              <select
-                value={selectedArea}
-                onChange={(e) => setSelectedArea(e.target.value)}
-                className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
-              >
-                {areas.map((a) => (
-                  <option key={a} value={a}>
-                    {a === 'ALL' ? `全エリア（${shops.length}店舗）` : a}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-medium text-[#6B6A64]">エリア:</span>
+                <select
+                  value={selectedArea}
+                  onChange={(e) => setSelectedArea(e.target.value)}
+                  className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
+                >
+                  {areas.map((a) => (
+                    <option key={a} value={a}>
+                      {a === 'ALL' ? `全エリア（${shops.length}店舗）` : a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-medium text-[#6B6A64]">業界:</span>
+                <select
+                  value={selectedGenreFilter}
+                  onChange={(e) => setSelectedGenreFilter(e.target.value)}
+                  className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2B2B28] focus:border-[#244B3E] focus:outline-none"
+                >
+                  <option value="ALL">全業界</option>
+                  <option value="飲食・カフェ">飲食・カフェ</option>
+                  <option value="買取専門店">買取専門店</option>
+                  <option value="リフォーム・住宅">リフォーム・住宅</option>
+                  <option value="美容・整体">美容・整体</option>
+                  <option value="一般">一般</option>
+                </select>
+              </div>
             </div>
 
             <div className="flex gap-1 rounded-lg border border-[#E6E1D6] bg-[#EAE6DC]/60 p-1 text-[11px] font-bold">
@@ -541,7 +611,7 @@ export default function AdminInsightsPage() {
               </section>
             )}
 
-            {/* タブ2：エリア別・未入店理由ワースト1ランキング（店舗非公開） */}
+            {/* タブ2：エリア別・未入店理由ワースト1ランキング */}
             {activeTab === 'area' && (
               <section className="overflow-hidden rounded-xl border border-[#E6E1D6] bg-white">
                 <div className="border-b border-[#E6E1D6] bg-[#FAF8F5] p-4">
@@ -600,74 +670,134 @@ export default function AdminInsightsPage() {
               </section>
             )}
 
-            {/* タブ3：6段階プログレッシブ進行度＆細分化理由トップ10 */}
+            {/* タブ3：6段階ループ累積＆STEP1〜STEP6（各12問）ごとの回答分析 */}
             {activeTab === 'stages' && (
               <section className="space-y-4">
                 <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">
-                  <h2 className="text-sm font-bold text-[#2B2B28]">
-                    6段階プログレッシブ進行度分布（全{stageStats.totalUsers}ユーザー・店舗ペア）
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#6B6A64]">
-                    初回回答後に次回投稿で細分化設問へ進んでいる継続状況を確認できます。
-                  </p>
-                  <div className="mt-4 space-y-2.5">
-                    {stageStats.counts.map((cnt, idx) => {
-                      const pct =
-                        stageStats.totalUsers > 0
-                          ? Math.round((cnt / stageStats.totalUsers) * 100)
-                          : 0;
-                      return (
-                        <div key={idx} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="font-medium text-[#2B2B28]">
-                              STEP {idx + 1} / 6：{QUIZ_STAGES[idx].title.slice(0, 18)}…
-                            </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-[#2B2B28]">
+                        6段階ループ累積サマリー（STEP1→STEP6→STEP1 2周目…）
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#6B6A64]">
+                        STEP6完了後はSTEP1へ戻り、周回を重ねて分析母数を継続累積します。
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs tabular-nums">
+                      <span className="rounded-md bg-[#EDF2EF] px-2.5 py-1 font-bold text-[#244B3E]">
+                        累積投稿 {stageAnalysis.totalSubmissions}回
+                      </span>
+                      <span className="rounded-md bg-[#FBF1EC] px-2.5 py-1 font-bold text-[#B86B43]">
+                        6段階完走/2周目突入 {stageAnalysis.multiRoundUsers}組
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 横断トップ10 */}
+                  <div className="mt-4 border-t border-[#EFECE5] pt-3">
+                    <h3 className="text-xs font-bold text-[#2B2B28]">
+                      全ステップ横断・細分化された未入店理由 トップ10
+                    </h3>
+                    <div className="mt-2.5 space-y-2">
+                      {stageAnalysis.topCodes.length === 0 ? (
+                        <p className="text-xs text-[#6B6A64]">
+                          細分化回答データ（unvisited_barrier_details）はまだありません。
+                        </p>
+                      ) : (
+                        stageAnalysis.topCodes.map((item, i) => (
+                          <div
+                            key={item.code}
+                            className="flex items-center justify-between rounded-lg border border-[#EFECE5] bg-[#FAF8F5] px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#244B3E] text-[10px] font-bold text-white">
+                                {i + 1}
+                              </span>
+                              <span className="font-medium text-[#2B2B28]">
+                                {item.label}
+                              </span>
+                            </div>
                             <span className="font-bold tabular-nums text-[#244B3E]">
-                              {cnt}件 ({pct}%)
+                              {item.count}票
                             </span>
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFECE5]">
-                            <div
-                              className="h-full rounded-full bg-[#244B3E]"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                        ))
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#E6E1D6] bg-white p-4">
-                  <h3 className="text-sm font-bold text-[#2B2B28]">
-                    細分化された未入店理由 トップ10
-                  </h3>
-                  <div className="mt-3 space-y-2">
-                    {stageStats.topCodes.length === 0 ? (
-                      <p className="text-xs text-[#6B6A64]">
-                        細分化回答データ（unvisited_barrier_details）はまだありません。
-                      </p>
-                    ) : (
-                      stageStats.topCodes.map((item, i) => (
-                        <div
-                          key={item.code}
-                          className="flex items-center justify-between rounded-lg border border-[#EFECE5] bg-[#FAF8F5] px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#244B3E] text-[10px] font-bold text-white">
-                              {i + 1}
-                            </span>
-                            <span className="font-medium text-[#2B2B28]">
-                              {item.label}
-                            </span>
-                          </div>
-                          <span className="font-bold tabular-nums text-[#244B3E]">
-                            {item.count}票
-                          </span>
-                        </div>
-                      ))
-                    )}
+                {/* ページ下部：STEP1〜STEP6 をSTEPごとに分けて各12問（12項目）の回答分析を表示 */}
+                <div className="space-y-4">
+                  <div className="px-1">
+                    <h2 className="text-sm font-bold text-[#2B2B28]">
+                      STEP別・質問（各12問）ごとの回答分析
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#6B6A64]">
+                      表示中の業界（
+                      {selectedGenreFilter === 'ALL' ? '全業界/標準12問' : selectedGenreFilter}
+                      ）の設問ラベルと、各ステップでの選択票数・割合を表示します。
+                    </p>
                   </div>
+
+                  {stageAnalysis.perStageBreakdown.map((stBlock) => (
+                    <div
+                      key={stBlock.stage}
+                      className="rounded-xl border border-[#E6E1D6] bg-white p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFECE5] pb-2.5">
+                        <div>
+                          <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white">
+                            {stBlock.badge}
+                          </span>
+                          <h3 className="mt-1.5 text-xs font-bold text-[#2B2B28]">
+                            {stBlock.title}
+                          </h3>
+                        </div>
+                        <div className="text-right text-[11px] tabular-nums text-[#6B6A64]">
+                          <p>
+                            ステップ回答{' '}
+                            <strong className="text-[#244B3E]">
+                              {stBlock.submissionsCount}件
+                            </strong>
+                          </p>
+                          <p>選択肢総数 {stBlock.totalOptionSelections}票</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 space-y-2">
+                        {stBlock.rows.map((r) => {
+                          const pct =
+                            stBlock.totalOptionSelections > 0
+                              ? Math.round(
+                                  (r.count / stBlock.totalOptionSelections) * 100
+                                )
+                              : 0;
+                          return (
+                            <div key={r.code} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="text-[#2B2B28]">
+                                  <span className="mr-1.5 inline-block rounded bg-[#F7F5F0] px-1.5 py-0.5 text-[10px] font-bold text-[#6B6A64] tabular-nums">
+                                    Q{r.qNumber}
+                                  </span>
+                                  {r.label}
+                                </span>
+                                <span className="shrink-0 font-bold tabular-nums text-[#244B3E]">
+                                  {r.count}票 ({pct}%)
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE5]">
+                                <div
+                                  className="h-full rounded-full bg-[#244B3E] transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </section>
             )}
