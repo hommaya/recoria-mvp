@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import AuthGuard from '@/components/AuthGuard';
+import QuizAwarenessReport from '@/components/QuizAwarenessReport';
 
 type ShopItem = {
   id: string;
@@ -243,6 +244,11 @@ export default function InsightsAdminPage() {
             </Link>
           </div>
         </header>
+
+        {/* クイズ広告・認知度レポート（純粋想起／助成想起／未認知 ＆ 1日3枠プライシング） */}
+        <section className="px-4 pt-4">
+          <QuizAwarenessReport />
+        </section>
 
         {/* エリア・業種フィルター */}
         <section className="p-4">
