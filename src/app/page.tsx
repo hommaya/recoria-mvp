@@ -157,6 +157,20 @@ const UNVISITED_REASONS_BY_GENRE: Record<GenreKey, string[]> = {
   ],
 };
 
+// DB未設定店舗でも必ず実際の写真が表示されるフォールバック画像
+const DEFAULT_IMAGE_BY_GENRE: Record<GenreKey, string> = {
+  "買取専門店":
+    "https://images.unsplash.com/photo-1555529669-e69e7aa0ba9a?auto=format&fit=crop&w=1000&q=80",
+  "飲食・カフェ":
+    "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=1000&q=80",
+  "リフォーム・住宅":
+    "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=80",
+  "美容・整体":
+    "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=1000&q=80",
+  "一般":
+    "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80",
+};
+
 // 既存DBの集計カラム（BarrierKey）へのマッピング用
 function mapToBarrierKeys(selectedLabels: string[]): BarrierKey[] {
   const keys = new Set<BarrierKey>();
@@ -257,7 +271,7 @@ export default function VoteAndQuizPage() {
   const currentStats = currentShop ? statsMap[currentShop.id] : undefined;
   const currentGenre = normalizeGenre(currentShop?.category);
 
-  const quizOptions: string[] = currentShop
+  const rawQuizOptions: string[] = currentShop
     ? Array.isArray(currentShop.quiz_options)
       ? currentShop.quiz_options
       : typeof currentShop.quiz_options === "string"
@@ -272,8 +286,33 @@ export default function VoteAndQuizPage() {
         : []
     : [];
 
-  const hasQuiz = quizOptions.length > 0;
-  const isRevealed = quizPhase === "revealed" || !hasQuiz;
+  // DBにquiz_optionsが未登録でも、必ず2段階クイズが動くようにフォールバックを用意
+  const quizOptions: string[] =
+    rawQuizOptions.length >= 2
+      ? rawQuizOptions
+      : currentShop
+        ? [
+            currentShop.name,
+            "八千代ガーデンベーカリー＆カフェ",
+            "船橋みなと珈琲焙煎所",
+            "習志野ひだまりキッチン",
+          ]
+        : [];
+
+  const quizAnswerIndex =
+    rawQuizOptions.length >= 2 ? (currentShop?.quiz_answer_index ?? 0) : 0;
+
+  const shopImageUrl =
+    currentShop?.exterior_image_url && currentShop.exterior_image_url.trim() !== ""
+      ? currentShop.exterior_image_url
+      : DEFAULT_IMAGE_BY_GENRE[currentGenre];
+
+  const quizQuestionText =
+    currentShop?.quiz_question && currentShop.quiz_question.trim() !== ""
+      ? currentShop.quiz_question
+      : "白抜き＆拡大ヒントから、このお店の名前を当ててみましょう！";
+
+  const isRevealed = quizPhase === "revealed";
 
   // 正解・不正解問わず約3秒かけて全体像がゆっくり浮き出る演出を開始
   const startThreeSecondReveal = (outcome: QuizOutcome) => {
@@ -306,7 +345,7 @@ export default function VoteAndQuizPage() {
   const handleSelectQuiz = (idx: number) => {
     if (!currentShop) return;
     setSelectedQuiz(idx);
-    const isCorrect = idx === currentShop.quiz_answer_index;
+    const isCorrect = idx === quizAnswerIndex;
     startThreeSecondReveal(isCorrect ? "choice_correct" : "incorrect");
   };
 
@@ -450,7 +489,7 @@ export default function VoteAndQuizPage() {
           <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#FAF8F5]">
             {/* 回答前：白抜き窓枠＆拡大トリミング */}
             <img
-              src={currentShop.exterior_image_url}
+              src={shopImageUrl}
               alt="クイズのヒント画像"
               className={`h-full w-full object-cover transition-all duration-700 ${
                 isRevealed ? "opacity-0 scale-100" : "scale-150 contrast-110"
@@ -465,7 +504,7 @@ export default function VoteAndQuizPage() {
 
             {/* 回答後：約3秒かけて全体像がゆっくり浮き出る */}
             <img
-              src={currentShop.exterior_image_url}
+              src={shopImageUrl}
               alt={currentShop.name}
               style={{ transitionDuration: "3000ms" }}
               className={`absolute inset-0 h-full w-full object-cover transition-all ease-out ${
@@ -509,7 +548,7 @@ export default function VoteAndQuizPage() {
                   : "4択から近いと思うお店を選んでください"}
               </p>
               <p className="mt-1 text-sm font-bold text-[#2B2B28]">
-                {currentShop.quiz_question}
+                {quizQuestionText}
               </p>
 
               {/* 1段階目：自由記述 ＋ 「わからない」 */}
