@@ -1,9 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase, getOrCreateVoterToken } from "@/lib/supabase";
 import { getLotteryState, recordQuizAnswerAndCheckTicket } from "@/lib/lottery";
+import { getStageConfig } from "@/lib/quizStages";
+import {
+  advanceShopProgression,
+  getShopProgression,
+  getUserKey,
+  trackQuizEvent,
+} from "@/lib/analytics";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
 type GenreKey = "買取専門店" | "飲食・カフェ" | "リフォーム・住宅" | "美容・整体" | "一般";
@@ -176,19 +183,38 @@ const DEFAULT_IMAGE_BY_GENRE: Record<GenreKey, string> = {
 function mapToBarrierKeys(selectedLabels: string[]): BarrierKey[] {
   const keys = new Set<BarrierKey>();
   for (const label of selectedLabels) {
-    if (label.includes("中") || label.includes("清潔") || label.includes("雰囲気")) {
+    if (
+      label.includes("中") ||
+      label.includes("清潔") ||
+      label.includes("雰囲気") ||
+      label.includes("扉") ||
+      label.includes("階段") ||
+      label.includes("暗そう")
+    ) {
       keys.add("no_interior_view");
     } else if (
       label.includes("料金") ||
       label.includes("値段") ||
       label.includes("価格") ||
       label.includes("相場") ||
-      label.includes("査定")
+      label.includes("査定") ||
+      label.includes("追加料金")
     ) {
       keys.add("unclear_price");
-    } else if (label.includes("営業") || label.includes("勧誘") || label.includes("引き止め")) {
+    } else if (
+      label.includes("営業") ||
+      label.includes("勧誘") ||
+      label.includes("引き止め") ||
+      label.includes("断りづらい")
+    ) {
       keys.add("hard_sell");
-    } else if (label.includes("見るだけ") || label.includes("相談だけ") || label.includes("ひとり")) {
+    } else if (
+      label.includes("見るだけ") ||
+      label.includes("相談だけ") ||
+      label.includes("ひとり") ||
+      label.includes("1人") ||
+      label.includes("聞くだけ")
+    ) {
       keys.add("just_looking_unclear");
     } else {
       keys.add("other");
@@ -230,6 +256,11 @@ export default function VoteAndQuizPage() {
   const [quizOutcome, setQuizOutcome] = useState<QuizOutcome>(null);
   const [revealStarted, setRevealStarted] = useState(false);
 
+  // 6段階プログレッシブ進行度（未回答なら1、1回回答済みなら2…最大6）
+  const [completedStage, setCompletedStage] = useState<number>(0);
+  const [activeStage, setActiveStage] = useState<number>(1);
+  const [selectedStageCodes, setSelectedStageCodes] = useState<string[]>([]);
+
   // 質問フロー（入店有無 → 詳細設問 → 12択複数回答）
   const [visitStatus, setVisitStatus] = useState<"visited" | "unvisited" | null>(null);
   const [visitFrequency, setVisitFrequency] = useState<string>("");
@@ -247,6 +278,11 @@ export default function VoteAndQuizPage() {
   const [lotteryCount, setLotteryCount] = useState(0);
   const [ticketBalance, setTicketBalance] = useState(0);
   const [earnedTicketNow, setEarnedTicketNow] = useState(false);
+
+  // 豆知識（quiz_trivia）の滞在時間＆スクロール率計測用
+  const triviaBoxRef = useRef<HTMLDivElement | null>(null);
+  const triviaStartMsRef = useRef<number | null>(null);
+  const maxTriviaScrollPctRef = useRef<number>(0);
 
   const loadData = async () => {
     setLoading(true);
@@ -279,6 +315,83 @@ export default function VoteAndQuizPage() {
   const currentShop = shops[currentIndex];
   const currentStats = currentShop ? statsMap[currentShop.id] : undefined;
   const currentGenre = normalizeGenre(currentShop?.category);
+  const isRevealed = quizPhase === "revealed";
+
+  // 対象店舗の6段階進行度を取得＆表示イベント記録
+  useEffect(() => {
+    if (!currentShop) return;
+    let active = true;
+
+    const initStage = async () => {
+      const userKey = getUserKey(null);
+      const prog = await getShopProgression(currentShop.id, userKey);
+      if (!active) return;
+
+      setCompletedStage(prog.completedStage);
+      setActiveStage(prog.nextStage);
+      setSelectedStageCodes([]);
+
+      void trackQuizEvent({
+        shopId: currentShop.id,
+        userKey,
+        quizSlot: 1,
+        stageNumber: prog.nextStage,
+        eventType: "view",
+        creativeType: "exterior_day",
+        triviaTheme: "craft",
+        acquisitionChannel: "organic",
+      });
+    };
+
+    void initStage();
+    return () => {
+      active = false;
+    };
+  }, [currentShop?.id]);
+
+  // 豆知識（quiz_trivia）表示中の滞在時間＆スクロール率を計測
+  useEffect(() => {
+    if (!isRevealed || !currentShop) return;
+
+    triviaStartMsRef.current = performance.now();
+    maxTriviaScrollPctRef.current = 0;
+
+    const updateScrollPct = () => {
+      const el = triviaBoxRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || 1;
+      const visible = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+      const pct = Math.min(100, Math.round((visible / Math.max(rect.height, 1)) * 100));
+      if (pct > maxTriviaScrollPctRef.current) {
+        maxTriviaScrollPctRef.current = pct;
+      }
+    };
+
+    updateScrollPct();
+    window.addEventListener("scroll", updateScrollPct, { passive: true });
+
+    return () => {
+      window.removeEventListener("scroll", updateScrollPct);
+      if (triviaStartMsRef.current !== null) {
+        const dwellMs = Math.round(performance.now() - triviaStartMsRef.current);
+        if (dwellMs > 250) {
+          void trackQuizEvent({
+            shopId: currentShop.id,
+            userKey: getUserKey(null),
+            quizSlot: 1,
+            stageNumber: activeStage,
+            eventType: "trivia_scroll",
+            triviaDwellMs: dwellMs,
+            triviaScrollPct: Math.max(maxTriviaScrollPctRef.current, 10),
+            creativeType: "exterior_day",
+            triviaTheme: "craft",
+            acquisitionChannel: "organic",
+          });
+        }
+      }
+    };
+  }, [isRevealed, currentShop?.id, activeStage]);
 
   const rawQuizOptions: string[] = currentShop
     ? Array.isArray(currentShop.quiz_options)
@@ -295,7 +408,6 @@ export default function VoteAndQuizPage() {
         : []
     : [];
 
-  // DBにquiz_optionsが未登録でも、必ず2段階クイズが動くようにフォールバックを用意
   const quizOptions: string[] =
     rawQuizOptions.length >= 2
       ? rawQuizOptions
@@ -321,9 +433,6 @@ export default function VoteAndQuizPage() {
       ? currentShop.quiz_question
       : "白抜き＆拡大ヒントから、このお店の名前を当ててみましょう！";
 
-  const isRevealed = quizPhase === "revealed";
-
-  // 正解・不正解問わず約3秒かけて全体像がゆっくり浮き出る演出を開始
   const startThreeSecondReveal = (outcome: QuizOutcome) => {
     setQuizOutcome(outcome);
     setQuizPhase("revealed");
@@ -364,16 +473,52 @@ export default function VoteAndQuizPage() {
     );
   };
 
+  const stageConfig = getStageConfig(activeStage);
+
+  const toggleStageCode = (code: string) => {
+    if (!stageConfig.multiSelect) {
+      setSelectedStageCodes([code]);
+      return;
+    }
+    setSelectedStageCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
   const toggleChip = (chip: string) => {
     setSelectedChips((prev) =>
       prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]
     );
   };
 
+  const handleTriviaLinkClick = async (
+    eventType: "trivia_click_detail" | "trivia_click_coupon" | "trivia_click_consult"
+  ) => {
+    if (!currentShop) return;
+    const dwellMs =
+      triviaStartMsRef.current !== null
+        ? Math.round(performance.now() - triviaStartMsRef.current)
+        : undefined;
+
+    await trackQuizEvent({
+      shopId: currentShop.id,
+      userKey: getUserKey(null),
+      quizSlot: 1,
+      stageNumber: activeStage,
+      eventType,
+      triviaDwellMs: dwellMs,
+      triviaScrollPct: Math.max(maxTriviaScrollPctRef.current, 100),
+      creativeType: "exterior_day",
+      triviaTheme: "craft",
+      acquisitionChannel: "organic",
+    });
+  };
+
   const handleVoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentShop || !visitStatus) return;
     const token = getOrCreateVoterToken();
+    const userKey = getUserKey(null);
 
     let mappedAwareness: AwarenessStatus = "curious_unvisited";
     if (visitStatus === "visited") {
@@ -386,7 +531,11 @@ export default function VoteAndQuizPage() {
       mappedAwareness = "curious_unvisited";
     }
 
-    const mappedBarriers = mapToBarrierKeys(selectedReasons);
+    // 細分化ステップで選択されたラベルも含めて既存集計キーへマッピング
+    const stageLabels = stageConfig.options
+      .filter((o) => selectedStageCodes.includes(o.code))
+      .map((o) => o.label);
+    const mappedBarriers = mapToBarrierKeys([...selectedReasons, ...stageLabels]);
 
     await supabase.from("votes").insert({
       shop_id: currentShop.id,
@@ -397,11 +546,39 @@ export default function VoteAndQuizPage() {
       quiz_selected_index: selectedQuiz,
     });
 
+    // 未入店の場合、6段階プログレッシブの細分化回答を保存し、次回投稿のステップを解放
+    if (visitStatus === "unvisited") {
+      const codesToSave =
+        selectedStageCodes.length > 0 ? selectedStageCodes : ["overview_submitted"];
+
+      await supabase.from("unvisited_barrier_details").insert({
+        shop_id: currentShop.id,
+        user_key: userKey,
+        stage_number: stageConfig.stage,
+        barrier_category: stageConfig.barrierCategory,
+        selected_codes: codesToSave,
+      });
+
+      await advanceShopProgression(currentShop.id, userKey, stageConfig.stage);
+      setCompletedStage(stageConfig.stage);
+    }
+
+    await trackQuizEvent({
+      shopId: currentShop.id,
+      userKey,
+      quizSlot: 1,
+      stageNumber: activeStage,
+      eventType: "answer",
+      creativeType: "exterior_day",
+      triviaTheme: "craft",
+      acquisitionChannel: "organic",
+    });
+
     if (wantsVideo === "yes_request") {
       const extraChips = [
         visitStatus === "visited"
           ? `入店経験あり（${visitFrequency || "回数未選択"}）`
-          : `未入店（${unvisitedAwareness || "状況未選択"}）`,
+          : `未入店（STEP ${stageConfig.stage}/6・${unvisitedAwareness || "状況未選択"}）`,
         ...selectedChips,
       ];
       await supabase.from("video_requests").insert({
@@ -434,6 +611,7 @@ export default function VoteAndQuizPage() {
     setVisitFrequency("");
     setUnvisitedAwareness("");
     setSelectedReasons([]);
+    setSelectedStageCodes([]);
     setCurrentIndex((prev) => (prev + 1 < shops.length ? prev + 1 : 0));
   };
 
@@ -540,9 +718,12 @@ export default function VoteAndQuizPage() {
             )}
           </div>
 
-          {/* 回答後：グラデーション正解リビール＆豆知識 */}
+          {/* 回答後：グラデーション正解リビール＆豆知識（滞在・スクロール計測対象） */}
           {isRevealed ? (
-            <div className="bg-gradient-to-r from-[#244B3E] via-[#2F6150] to-[#B86B43] p-4 text-white transition-all duration-700">
+            <div
+              ref={triviaBoxRef}
+              className="bg-gradient-to-r from-[#244B3E] via-[#2F6150] to-[#B86B43] p-4 text-white transition-all duration-700"
+            >
               <p className="text-[11px] font-medium tracking-wider text-white/90">
                 {revealHeading}
               </p>
@@ -554,6 +735,30 @@ export default function VoteAndQuizPage() {
                   {currentShop.quiz_trivia}
                 </p>
               )}
+              {/* 豆知識後の遷移導線（遷移率計測） */}
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                <Link
+                  href={`/passport/${currentShop.slug}`}
+                  onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
+                  className="rounded-md bg-white/20 px-2 py-1.5 text-center text-[11px] font-bold text-white transition-colors hover:bg-white/30"
+                >
+                  お店を見る
+                </Link>
+                <Link
+                  href="/coupons"
+                  onClick={() => void handleTriviaLinkClick("trivia_click_coupon")}
+                  className="rounded-md bg-white/20 px-2 py-1.5 text-center text-[11px] font-bold text-white transition-colors hover:bg-white/30"
+                >
+                  クーポン
+                </Link>
+                <Link
+                  href="/consult"
+                  onClick={() => void handleTriviaLinkClick("trivia_click_consult")}
+                  className="rounded-md bg-white px-2 py-1.5 text-center text-[11px] font-bold text-[#244B3E] transition-colors hover:bg-[#F7F5F0]"
+                >
+                  相談・比較
+                </Link>
+              </div>
             </div>
           ) : (
             <div className="p-4">
@@ -638,6 +843,7 @@ export default function VoteAndQuizPage() {
                   onClick={() => {
                     setVisitStatus("visited");
                     setSelectedReasons([]);
+                    setSelectedStageCodes([]);
                   }}
                   className={`rounded-lg border py-3 text-xs font-bold transition-colors ${
                     visitStatus === "visited"
@@ -652,6 +858,7 @@ export default function VoteAndQuizPage() {
                   onClick={() => {
                     setVisitStatus("unvisited");
                     setSelectedReasons([]);
+                    setSelectedStageCodes([]);
                   }}
                   className={`rounded-lg border py-3 text-xs font-bold transition-colors ${
                     visitStatus === "unvisited"
@@ -689,32 +896,73 @@ export default function VoteAndQuizPage() {
               </div>
             )}
 
-            {/* STEP 2B: 未入店 → 認知状況 */}
+            {/* STEP 2B: 未入店 → 認知状況 ＋ 6段階プログレッシブ細分化設問 */}
             {visitStatus === "unvisited" && (
-              <div>
-                <label className="block text-xs font-bold text-[#2B2B28]">
-                  Q2. どのくらい知っていましたか？
-                </label>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                  {[
-                    "場所は知っている",
-                    "店舗前を通ったことある",
-                    "気になっている",
-                    "今回初めて知った",
-                  ].map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setUnvisitedAwareness(status)}
-                      className={`rounded-lg border px-2.5 py-2 text-left font-medium transition-colors ${
-                        unvisitedAwareness === status
-                          ? "border-[#244B3E] bg-[#EDF2EF] text-[#244B3E]"
-                          : "border-[#E6E1D6] bg-white text-[#6B6A64] hover:border-[#244B3E]/40"
-                      }`}
-                    >
-                      {status}
-                    </button>
-                  ))}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#2B2B28]">
+                    Q2. どのくらい知っていましたか？
+                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                    {[
+                      "場所は知っている",
+                      "店舗前を通ったことある",
+                      "気になっている",
+                      "今回初めて知った",
+                    ].map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setUnvisitedAwareness(status)}
+                        className={`rounded-lg border px-2.5 py-2 text-left font-medium transition-colors ${
+                          unvisitedAwareness === status
+                            ? "border-[#244B3E] bg-[#EDF2EF] text-[#244B3E]"
+                            : "border-[#E6E1D6] bg-white text-[#6B6A64] hover:border-[#244B3E]/40"
+                        }`}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 1度目の回答を終えた人だけが次回以降で細分化ステップへ進めるブロック */}
+                <div className="rounded-lg border border-[#C9D6CE] bg-[#F7F5F0] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white">
+                      {stageConfig.badge}
+                    </span>
+                    <span className="text-[10px] font-medium text-[#6B6A64]">
+                      {completedStage === 0
+                        ? "※ 初回回答で次回投稿の細分化設問が解放"
+                        : `解放済みステップ: ${completedStage + 1}/6`}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs font-bold text-[#2B2B28]">
+                    {stageConfig.title}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-[#6B6A64]">
+                    {stageConfig.subtitle}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {stageConfig.options.map((opt) => {
+                      const active = selectedStageCodes.includes(opt.code);
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => toggleStageCode(opt.code)}
+                          className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                            active
+                              ? "border-[#244B3E] bg-[#244B3E] font-medium text-white"
+                              : "border-[#E6E1D6] bg-white text-[#2B2B28] hover:border-[#244B3E]/50"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
@@ -838,6 +1086,7 @@ export default function VoteAndQuizPage() {
                   </p>
                   <Link
                     href="/coupons"
+                    onClick={() => void handleTriviaLinkClick("trivia_click_coupon")}
                     className="mt-1 inline-block rounded-md bg-[#B86B43] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-90"
                   >
                     クーポン・抽選ページで使う →
@@ -905,6 +1154,7 @@ export default function VoteAndQuizPage() {
               </button>
               <Link
                 href={`/passport/${currentShop.slug}`}
+                onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
                 className="flex-1 rounded-lg border border-[#244B3E] bg-white py-3 text-center text-xs font-bold text-[#244B3E] transition-colors hover:bg-[#EDF2EF]"
               >
                 見るだけパスポート
