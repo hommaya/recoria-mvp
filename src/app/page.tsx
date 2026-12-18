@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, getOrCreateVoterToken } from "@/lib/supabase";
+import { getLotteryState, recordQuizAnswerAndCheckTicket } from "@/lib/lottery";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
 type GenreKey = "買取専門店" | "飲食・カフェ" | "リフォーム・住宅" | "美容・整体" | "一般";
@@ -242,6 +243,11 @@ export default function VoteAndQuizPage() {
   const [submitted, setSubmitted] = useState(false);
   const [requestSent, setRequestSent] = useState(false);
 
+  // 抽選チケット（3問回答ごとに1枚獲得）
+  const [lotteryCount, setLotteryCount] = useState(0);
+  const [ticketBalance, setTicketBalance] = useState(0);
+  const [earnedTicketNow, setEarnedTicketNow] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     const { data: shopData } = await supabase
@@ -265,6 +271,9 @@ export default function VoteAndQuizPage() {
 
   useEffect(() => {
     loadData();
+    const { todayCount, tickets } = getLotteryState();
+    setLotteryCount(todayCount);
+    setTicketBalance(tickets);
   }, []);
 
   const currentShop = shops[currentIndex];
@@ -403,6 +412,11 @@ export default function VoteAndQuizPage() {
       setRequestSent(true);
     }
 
+    const ticketResult = recordQuizAnswerAndCheckTicket();
+    setLotteryCount(ticketResult.todayCount);
+    setTicketBalance(ticketResult.tickets);
+    setEarnedTicketNow(ticketResult.earnedTicketNow);
+
     setSubmitted(true);
     await loadData();
   };
@@ -410,6 +424,7 @@ export default function VoteAndQuizPage() {
   const handleNextShop = () => {
     setSubmitted(false);
     setRequestSent(false);
+    setEarnedTicketNow(false);
     setQuizPhase("free");
     setFreeAnswerText("");
     setSelectedQuiz(null);
@@ -807,6 +822,38 @@ export default function VoteAndQuizPage() {
         {/* 投票完了後のグラフ表示 */}
         {submitted && (
           <section className="space-y-4 rounded-xl border border-[#E6E1D6] bg-white p-4">
+            {/* 抽選チケット進捗・獲得カード */}
+            <div
+              className={`rounded-lg border p-3 text-xs ${
+                earnedTicketNow
+                  ? "border-[#E9D1C3] bg-[#FBF1EC] text-[#B86B43]"
+                  : "border-[#D7E0DA] bg-[#EDF2EF]/70 text-[#244B3E]"
+              }`}
+            >
+              {earnedTicketNow ? (
+                <div className="space-y-1.5">
+                  <p className="font-bold">3問達成！抽選チケットを1枚獲得しました</p>
+                  <p className="text-[#2B2B28]">
+                    現在の保有チケット：<span className="font-bold tabular-nums">{ticketBalance}枚</span>
+                  </p>
+                  <Link
+                    href="/coupons"
+                    className="mt-1 inline-block rounded-md bg-[#B86B43] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-90"
+                  >
+                    クーポン・抽選ページで使う →
+                  </Link>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span>
+                    本日の回答：<strong className="tabular-nums">{lotteryCount}問</strong>（あと{" "}
+                    <strong className="tabular-nums">{3 - (lotteryCount % 3)}問</strong> で抽選券1枚）
+                  </span>
+                  <span className="font-bold tabular-nums">保有 {ticketBalance}枚</span>
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#2B2B28]">
                 みんなのリアルタイム本音グラフ
