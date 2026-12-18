@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase, getOrCreateVoterToken } from "@/lib/supabase";
 import { getLotteryState, recordQuizAnswerAndCheckTicket } from "@/lib/lottery";
@@ -249,6 +249,8 @@ export default function VoteAndQuizPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(true);
 
+  const userKey = useMemo(() => getUserKey(null), []);
+
   // 2段階クイズ（free: 自由記述/わからない -> choice: 4択 -> revealed: 3秒演出＆豆知識）
   const [quizPhase, setQuizPhase] = useState<QuizPhase>("free");
   const [freeAnswerText, setFreeAnswerText] = useState("");
@@ -284,74 +286,97 @@ export default function VoteAndQuizPage() {
   const triviaStartMsRef = useRef<number | null>(null);
   const maxTriviaScrollPctRef = useRef<number>(0);
 
+  const safeTrackEvent = async (
+    payload: Parameters<typeof trackQuizEvent>[0]
+  ) => {
+    try {
+      await trackQuizEvent(payload);
+    } catch {
+      // 計測ログ失敗で画面表示を止めない
+    }
+  };
+
   const loadData = async () => {
     setLoading(true);
-    const { data: shopData } = await supabase
-      .from("shops")
-      .select("*")
-      .order("created_at", { ascending: true })
-      .limit(20);
+    try {
+      const { data: shopData } = await supabase
+        .from("shops")
+        .select("*")
+        .order("created_at", { ascending: true })
+        .limit(20);
 
-    const { data: statsData } = await supabase.from("shop_stats").select("*");
+      const { data: statsData } = await supabase.from("shop_stats").select("*");
 
-    if (shopData) setShops(shopData as Shop[]);
-    if (statsData) {
-      const map: Record<string, ShopStats> = {};
-      (statsData as ShopStats[]).forEach((row) => {
-        map[row.shop_id] = row;
-      });
-      setStatsMap(map);
+      if (shopData) setShops(shopData as Shop[]);
+      if (statsData) {
+        const map: Record<string, ShopStats> = {};
+        (statsData as ShopStats[]).forEach((row) => {
+          map[row.shop_id] = row;
+        });
+        setStatsMap(map);
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
-    const { todayCount, tickets } = getLotteryState();
-    setLotteryCount(todayCount);
-    setTicketBalance(tickets);
+    void loadData();
+    try {
+      const { todayCount, tickets } = getLotteryState();
+      setLotteryCount(todayCount);
+      setTicketBalance(tickets);
+    } catch {
+      // ストレージ制限時も安全にフォールバック
+    }
   }, []);
 
   const currentShop = shops[currentIndex];
+  const currentShopId = currentShop?.id ?? "";
   const currentStats = currentShop ? statsMap[currentShop.id] : undefined;
   const currentGenre = normalizeGenre(currentShop?.category);
   const isRevealed = quizPhase === "revealed";
 
   // 対象店舗の6段階進行度を取得＆表示イベント記録
   useEffect(() => {
-    if (!currentShop) return;
+    if (!currentShopId) return;
     let active = true;
 
     const initStage = async () => {
-      const userKey = getUserKey(null);
-      const prog = await getShopProgression(currentShop.id, userKey);
-      if (!active) return;
+      try {
+        const prog = await getShopProgression(currentShopId, userKey);
+        if (!active) return;
 
-      setCompletedStage(prog.completedStage);
-      setActiveStage(prog.nextStage);
-      setSelectedStageCodes([]);
+        setCompletedStage(prog.completedStage);
+        setActiveStage(prog.nextStage);
+        setSelectedStageCodes([]);
 
-      void trackQuizEvent({
-        shopId: currentShop.id,
-        userKey,
-        quizSlot: 1,
-        stageNumber: prog.nextStage,
-        eventType: "view",
-        creativeType: "exterior_day",
-        triviaTheme: "craft",
-        acquisitionChannel: "organic",
-      });
+        await safeTrackEvent({
+          shopId: currentShopId,
+          userKey,
+          quizSlot: 1,
+          stageNumber: prog.nextStage,
+          eventType: "view",
+          creativeType: "exterior_day",
+          triviaTheme: "craft",
+          acquisitionChannel: "organic",
+        });
+      } catch {
+        if (!active) return;
+        setCompletedStage(0);
+        setActiveStage(1);
+      }
     };
 
     void initStage();
     return () => {
       active = false;
     };
-  }, [currentShop?.id]);
+  }, [currentShopId, userKey]);
 
   // 豆知識（quiz_trivia）表示中の滞在時間＆スクロール率を計測
   useEffect(() => {
-    if (!isRevealed || !currentShop) return;
+    if (!isRevealed || !currentShopId) return;
 
     triviaStartMsRef.current = performance.now();
     maxTriviaScrollPctRef.current = 0;
@@ -376,9 +401,9 @@ export default function VoteAndQuizPage() {
       if (triviaStartMsRef.current !== null) {
         const dwellMs = Math.round(performance.now() - triviaStartMsRef.current);
         if (dwellMs > 250) {
-          void trackQuizEvent({
-            shopId: currentShop.id,
-            userKey: getUserKey(null),
+          void safeTrackEvent({
+            shopId: currentShopId,
+            userKey,
             quizSlot: 1,
             stageNumber: activeStage,
             eventType: "trivia_scroll",
@@ -391,7 +416,7 @@ export default function VoteAndQuizPage() {
         }
       }
     };
-  }, [isRevealed, currentShop?.id, activeStage]);
+  }, [isRevealed, currentShopId, activeStage, userKey]);
 
   const rawQuizOptions: string[] = currentShop
     ? Array.isArray(currentShop.quiz_options)
@@ -494,15 +519,15 @@ export default function VoteAndQuizPage() {
   const handleTriviaLinkClick = async (
     eventType: "trivia_click_detail" | "trivia_click_coupon" | "trivia_click_consult"
   ) => {
-    if (!currentShop) return;
+    if (!currentShopId) return;
     const dwellMs =
       triviaStartMsRef.current !== null
         ? Math.round(performance.now() - triviaStartMsRef.current)
         : undefined;
 
-    await trackQuizEvent({
-      shopId: currentShop.id,
-      userKey: getUserKey(null),
+    await safeTrackEvent({
+      shopId: currentShopId,
+      userKey,
       quizSlot: 1,
       stageNumber: activeStage,
       eventType,
@@ -518,7 +543,6 @@ export default function VoteAndQuizPage() {
     e.preventDefault();
     if (!currentShop || !visitStatus) return;
     const token = getOrCreateVoterToken();
-    const userKey = getUserKey(null);
 
     let mappedAwareness: AwarenessStatus = "curious_unvisited";
     if (visitStatus === "visited") {
@@ -531,7 +555,6 @@ export default function VoteAndQuizPage() {
       mappedAwareness = "curious_unvisited";
     }
 
-    // 細分化ステップで選択されたラベルも含めて既存集計キーへマッピング
     const stageLabels = stageConfig.options
       .filter((o) => selectedStageCodes.includes(o.code))
       .map((o) => o.label);
@@ -546,24 +569,27 @@ export default function VoteAndQuizPage() {
       quiz_selected_index: selectedQuiz,
     });
 
-    // 未入店の場合、6段階プログレッシブの細分化回答を保存し、次回投稿のステップを解放
     if (visitStatus === "unvisited") {
       const codesToSave =
         selectedStageCodes.length > 0 ? selectedStageCodes : ["overview_submitted"];
 
-      await supabase.from("unvisited_barrier_details").insert({
-        shop_id: currentShop.id,
-        user_key: userKey,
-        stage_number: stageConfig.stage,
-        barrier_category: stageConfig.barrierCategory,
-        selected_codes: codesToSave,
-      });
+      try {
+        await supabase.from("unvisited_barrier_details").insert({
+          shop_id: currentShop.id,
+          user_key: userKey,
+          stage_number: stageConfig.stage,
+          barrier_category: stageConfig.barrierCategory,
+          selected_codes: codesToSave,
+        });
 
-      await advanceShopProgression(currentShop.id, userKey, stageConfig.stage);
-      setCompletedStage(stageConfig.stage);
+        await advanceShopProgression(currentShop.id, userKey, stageConfig.stage);
+        setCompletedStage(stageConfig.stage);
+      } catch {
+        // 細分化テーブル未作成時でも投票完了フローを継続
+      }
     }
 
-    await trackQuizEvent({
+    await safeTrackEvent({
       shopId: currentShop.id,
       userKey,
       quizSlot: 1,
@@ -589,10 +615,14 @@ export default function VoteAndQuizPage() {
       setRequestSent(true);
     }
 
-    const ticketResult = recordQuizAnswerAndCheckTicket();
-    setLotteryCount(ticketResult.todayCount);
-    setTicketBalance(ticketResult.tickets);
-    setEarnedTicketNow(ticketResult.earnedTicketNow);
+    try {
+      const ticketResult = recordQuizAnswerAndCheckTicket();
+      setLotteryCount(ticketResult.todayCount);
+      setTicketBalance(ticketResult.tickets);
+      setEarnedTicketNow(ticketResult.earnedTicketNow);
+    } catch {
+      // 抽選チケット処理エラー時も継続
+    }
 
     setSubmitted(true);
     await loadData();
@@ -634,6 +664,7 @@ export default function VoteAndQuizPage() {
     );
   }
 
+  const passportHref = `/passport/${currentShop.slug || currentShop.id}`;
   const totalVotes = Math.max(currentStats?.total_votes ?? 0, 1);
   const barrierRows = [
     { label: "中が見えない", count: currentStats?.barrier_interior_count ?? 0 },
@@ -735,10 +766,9 @@ export default function VoteAndQuizPage() {
                   {currentShop.quiz_trivia}
                 </p>
               )}
-              {/* 豆知識後の遷移導線（遷移率計測） */}
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <Link
-                  href={`/passport/${currentShop.slug}`}
+                  href={passportHref}
                   onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
                   className="rounded-md bg-white/20 px-2 py-1.5 text-center text-[11px] font-bold text-white transition-colors hover:bg-white/30"
                 >
@@ -1153,7 +1183,7 @@ export default function VoteAndQuizPage() {
                 次の店舗へ進む →
               </button>
               <Link
-                href={`/passport/${currentShop.slug}`}
+                href={passportHref}
                 onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
                 className="flex-1 rounded-lg border border-[#244B3E] bg-white py-3 text-center text-xs font-bold text-[#244B3E] transition-colors hover:bg-[#EDF2EF]"
               >
