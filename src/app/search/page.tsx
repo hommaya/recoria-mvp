@@ -1,0 +1,256 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+
+type OwnerStory = {
+  owner_nickname: string | null;
+  obsessive_detail: string | null;
+  hobby: string | null;
+  founding_episode: string | null;
+  failure_story: string | null;
+  unlucky_menu_comment: string | null;
+  is_published: boolean;
+};
+
+type ShopWithStory = {
+  id: string;
+  name: string;
+  area?: string | null;
+  genre?: string | null;
+  address?: string | null;
+  story: OwnerStory | null;
+};
+
+export default function ShopSearchPage() {
+  const [shops, setShops] = useState<ShopWithStory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [areaFilter, setAreaFilter] = useState<string>('すべて');
+  const [keyword, setKeyword] = useState<string>('');
+  const [openShopId, setOpenShopId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadShopsAndStories = async () => {
+      setLoading(true);
+
+      const [{ data: shopData }, { data: storyData }] = await Promise.all([
+        supabase.from('shops').select('id, name, area, genre, address'),
+        supabase
+          .from('store_owner_stories')
+          .select('*')
+          .eq('is_published', true),
+      ]);
+
+      const storyMap = new Map<string, OwnerStory>();
+      (storyData ?? []).forEach((st: any) => {
+        storyMap.set(st.shop_id, {
+          owner_nickname: st.owner_nickname ?? null,
+          obsessive_detail: st.obsessive_detail ?? null,
+          hobby: st.hobby ?? null,
+          founding_episode: st.founding_episode ?? null,
+          failure_story: st.failure_story ?? null,
+          unlucky_menu_comment: st.unlucky_menu_comment ?? null,
+          is_published: Boolean(st.is_published),
+        });
+      });
+
+      const merged: ShopWithStory[] = (shopData ?? []).map((s: any) => ({
+        id: s.id,
+        name: s.name,
+        area: s.area ?? null,
+        genre: s.genre ?? null,
+        address: s.address ?? null,
+        story: storyMap.get(s.id) ?? null,
+      }));
+
+      setShops(merged);
+      setLoading(false);
+    };
+
+    loadShopsAndStories();
+  }, []);
+
+  const filteredShops = useMemo(() => {
+    return shops.filter((shop) => {
+      const matchArea =
+        areaFilter === 'すべて' || (shop.area ?? '').includes(areaFilter);
+      const q = keyword.trim().toLowerCase();
+      if (!q) return matchArea;
+
+      const textTarget = [
+        shop.name,
+        shop.area,
+        shop.genre,
+        shop.story?.owner_nickname,
+        shop.story?.obsessive_detail,
+        shop.story?.hobby,
+        shop.story?.founding_episode,
+        shop.story?.failure_story,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      return matchArea && textTarget.includes(q);
+    });
+  }, [shops, areaFilter, keyword]);
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      <header className="space-y-2 border-b pb-4">
+        <p className="text-xs font-bold tracking-wider text-emerald-800">
+          SHOP SEARCH
+        </p>
+        <h1 className="text-2xl font-extrabold text-slate-900">
+          店舗検索・推し店主ストーリー
+        </h1>
+        <p className="text-sm text-slate-600">
+          飲食店の情報と、店長の細かすぎるこだわり・趣味・創業秘話・失敗談をチェックできます。
+        </p>
+      </header>
+
+      {/* 検索＆エリア絞り込み */}
+      <div className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
+        <input
+          type="text"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          placeholder="店名・ジャンル・店長のこだわりで検索..."
+          className="w-full rounded-lg border px-3 py-2 text-sm"
+        />
+
+        <div className="flex flex-wrap gap-2">
+          {['すべて', '八千代市', '船橋市'].map((area) => (
+            <button
+              key={area}
+              type="button"
+              onClick={() => setAreaFilter(area)}
+              className={`rounded-full border px-4 py-1.5 text-xs font-bold transition ${
+                areaFilter === area
+                  ? 'border-emerald-900 bg-emerald-900 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {area}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 店舗一覧＋店長のユニーク投稿 */}
+      {loading ? (
+        <p className="py-8 text-center text-sm text-slate-500">読み込み中...</p>
+      ) : filteredShops.length === 0 ? (
+        <div className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-slate-500">
+          条件に一致する店舗が見つかりませんでした。
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredShops.map((shop) => {
+            const st = shop.story;
+            const hasStory = Boolean(
+              st &&
+                (st.obsessive_detail ||
+                  st.hobby ||
+                  st.founding_episode ||
+                  st.failure_story)
+            );
+            const isOpen = openShopId === shop.id;
+
+            return (
+              <article
+                key={shop.id}
+                className="overflow-hidden rounded-xl border bg-white shadow-sm"
+              >
+                <div className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">
+                        {shop.area || 'エリア未設定'} ｜ {shop.genre || '飲食店'}
+                      </p>
+                      <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
+                        {shop.name}
+                      </h2>
+                    </div>
+                    {hasStory && (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                        店長ストーリーあり
+                      </span>
+                    )}
+                  </div>
+
+                  {shop.address && (
+                    <p className="mt-1 text-xs text-slate-500">{shop.address}</p>
+                  )}
+
+                  {hasStory && st ? (
+                    <div className="mt-4 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setOpenShopId(isOpen ? null : shop.id)}
+                        className="w-full rounded-lg bg-emerald-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
+                      >
+                        {isOpen
+                          ? '▲ 店長のユニーク投稿を閉じる'
+                          : `▼ ${st.owner_nickname || '店長'}のユニーク投稿を見る`}
+                      </button>
+
+                      {isOpen && (
+                        <div className="space-y-2 pt-2">
+                          {st.obsessive_detail && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                              <span className="font-bold">🔬 細かすぎるこだわり：</span>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {st.obsessive_detail}
+                              </p>
+                            </div>
+                          )}
+                          {st.hobby && (
+                            <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+                              <span className="font-bold">🎮 趣味・プライベート：</span>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {st.hobby}
+                              </p>
+                            </div>
+                          )}
+                          {st.founding_episode && (
+                            <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-950">
+                              <span className="font-bold">🔥 創業エピソード：</span>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {st.founding_episode}
+                              </p>
+                            </div>
+                          )}
+                          {st.failure_story && (
+                            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950">
+                              <span className="font-bold">😅 笑える失敗談・裏話：</span>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {st.failure_story}
+                              </p>
+                            </div>
+                          )}
+                          {st.unlucky_menu_comment && (
+                            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800">
+                              <span className="font-bold">😢 不遇の逸品への嘆き：</span>
+                              <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                {st.unlucky_menu_comment}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">
+                      店長のユニーク投稿は準備中です（店舗管理画面から投稿できます）。
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+}
