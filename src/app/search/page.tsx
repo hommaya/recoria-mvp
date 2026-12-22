@@ -22,40 +22,87 @@ type MenuGuide = {
   regular_tip: string | null;
 };
 
-type ShopWithStory = {
+type MenuItemWithVotes = {
+  id: string;
+  shop_id: string;
+  menu_type: 'food' | 'drink';
+  name: string;
+  price: string | null;
+  description: string | null;
+  voteCount: number;
+};
+
+type ShopWithDetails = {
   id: string;
   name: string;
   area?: string | null;
   genre?: string | null;
   category?: string | null;
   address?: string | null;
+  business_hours?: string | null;
+  closed_days?: string | null;
+  access_info?: string | null;
+  phone?: string | null;
+  photo_url?: string | null;
   story: OwnerStory | null;
   menuGuide: MenuGuide | null;
+  menuItems: MenuItemWithVotes[];
 };
+
+const VOTER_STORAGE_KEY = 'recoria_menu_voter_key';
+
+function getOrCreateMenuVoterKey(): string {
+  if (typeof window === 'undefined') return 'anon';
+  let key = window.localStorage.getItem(VOTER_STORAGE_KEY);
+  if (!key) {
+    key =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `voter_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(VOTER_STORAGE_KEY, key);
+  }
+  return key;
+}
 
 function ShopSearchContent() {
   const searchParams = useSearchParams();
   const focusShopId = searchParams.get('shopId');
 
-  const [shops, setShops] = useState<ShopWithStory[]>([]);
+  const [shops, setShops] = useState<ShopWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [areaFilter, setAreaFilter] = useState<string>('すべて');
   const [keyword, setKeyword] = useState<string>('');
   const [openShopId, setOpenShopId] = useState<string | null>(focusShopId);
+  const [votedMenuIds, setVotedMenuIds] = useState<Record<string, boolean>>({});
+  const [votingMenuId, setVotingMenuId] = useState<string | null>(null);
 
   useEffect(() => {
-    const loadShopsAndStories = async () => {
+    const loadShopsAndDetails = async () => {
       setLoading(true);
+      const voterKey = getOrCreateMenuVoterKey();
 
-      const [{ data: shopData }, { data: storyData }, { data: menuData }] =
-        await Promise.all([
-          supabase.from('shops').select('*'),
-          supabase
-            .from('store_owner_stories')
-            .select('*')
-            .eq('is_published', true),
-          supabase.from('store_menu_guides').select('*'),
-        ]);
+      const [
+        { data: shopData },
+        { data: storyData },
+        { data: menuData },
+        { data: menuItemsData },
+        { data: voteCountsData },
+        { data: myVotesData },
+      ] = await Promise.all([
+        supabase.from('shops').select('*'),
+        supabase.from('store_owner_stories').select('*').eq('is_published', true),
+        supabase.from('store_menu_guides').select('*'),
+        supabase
+          .from('store_menu_items')
+          .select('*')
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true }),
+        supabase.from('store_menu_vote_counts').select('*'),
+        supabase
+          .from('store_menu_votes')
+          .select('menu_item_id')
+          .eq('voter_key', voterKey),
+      ]);
 
       const storyMap = new Map<string, OwnerStory>();
       (storyData ?? []).forEach((st: any) => {
@@ -70,9 +117,9 @@ function ShopSearchContent() {
         });
       });
 
-      const menuMap = new Map<string, MenuGuide>();
+      const menuGuideMap = new Map<string, MenuGuide>();
       (menuData ?? []).forEach((mg: any) => {
-        menuMap.set(mg.shop_id, {
+        menuGuideMap.set(mg.shop_id, {
           must_try_menu: mg.must_try_menu ?? null,
           hidden_ace_menu: mg.hidden_ace_menu ?? null,
           cospa_menu: mg.cospa_menu ?? null,
@@ -81,18 +128,49 @@ function ShopSearchContent() {
         });
       });
 
-      const merged: ShopWithStory[] = (shopData ?? []).map((s: any) => ({
+      const countByMenuId = new Map<string, number>();
+      (voteCountsData ?? []).forEach((vc: any) => {
+        countByMenuId.set(vc.menu_item_id, Number(vc.vote_count ?? 0));
+      });
+
+      const votedMap: Record<string, boolean> = {};
+      (myVotesData ?? []).forEach((mv: any) => {
+        if (mv.menu_item_id) votedMap[mv.menu_item_id] = true;
+      });
+      setVotedMenuIds(votedMap);
+
+      const itemsByShopId = new Map<string, MenuItemWithVotes[]>();
+      (menuItemsData ?? []).forEach((mi: any) => {
+        const list = itemsByShopId.get(mi.shop_id) ?? [];
+        list.push({
+          id: mi.id,
+          shop_id: mi.shop_id,
+          menu_type: mi.menu_type === 'drink' ? 'drink' : 'food',
+          name: mi.name,
+          price: mi.price ?? null,
+          description: mi.description ?? null,
+          voteCount: countByMenuId.get(mi.id) ?? 0,
+        });
+        itemsByShopId.set(mi.shop_id, list);
+      });
+
+      const merged: ShopWithDetails[] = (shopData ?? []).map((s: any) => ({
         id: s.id,
         name: s.name,
         area: s.area ?? null,
         genre: s.genre ?? null,
         category: s.category ?? null,
         address: s.address ?? null,
+        business_hours: s.business_hours ?? null,
+        closed_days: s.closed_days ?? null,
+        access_info: s.access_info ?? null,
+        phone: s.phone ?? null,
+        photo_url: s.photo_url ?? s.exterior_image_url ?? null,
         story: storyMap.get(s.id) ?? null,
-        menuGuide: menuMap.get(s.id) ?? null,
+        menuGuide: menuGuideMap.get(s.id) ?? null,
+        menuItems: itemsByShopId.get(s.id) ?? [],
       }));
 
-      // クイズから ?shopId=... で遷移してきた店舗を一覧の先頭に配置し、ストーリーを開く
       if (focusShopId) {
         merged.sort((a, b) => {
           if (a.id === focusShopId) return -1;
@@ -106,8 +184,41 @@ function ShopSearchContent() {
       setLoading(false);
     };
 
-    void loadShopsAndStories();
+    void loadShopsAndDetails();
   }, [focusShopId]);
+
+  const handleVoteMenu = async (targetShopId: string, menuItemId: string) => {
+    if (votedMenuIds[menuItemId] || votingMenuId === menuItemId) return;
+    setVotingMenuId(menuItemId);
+
+    try {
+      const voterKey = getOrCreateMenuVoterKey();
+      const { error } = await supabase.from('store_menu_votes').insert({
+        menu_item_id: menuItemId,
+        shop_id: targetShopId,
+        voter_key: voterKey,
+      });
+
+      if (!error || error.code === '23505') {
+        setVotedMenuIds((prev) => ({ ...prev, [menuItemId]: true }));
+        if (!error) {
+          setShops((prev) =>
+            prev.map((sh) => {
+              if (sh.id !== targetShopId) return sh;
+              return {
+                ...sh,
+                menuItems: sh.menuItems.map((m) =>
+                  m.id === menuItemId ? { ...m, voteCount: m.voteCount + 1 } : m
+                ),
+              };
+            })
+          );
+        }
+      }
+    } finally {
+      setVotingMenuId(null);
+    }
+  };
 
   const filteredShops = useMemo(() => {
     return shops.filter((shop) => {
@@ -117,10 +228,14 @@ function ShopSearchContent() {
       if (!q) return matchArea;
 
       const genreOrCategory = shop.genre || shop.category || '';
+      const menuNames = shop.menuItems.map((m) => m.name).join(' ');
       const textTarget = [
         shop.name,
         shop.area,
+        shop.address,
+        shop.access_info,
         genreOrCategory,
+        menuNames,
         shop.story?.owner_nickname,
         shop.story?.obsessive_detail,
         shop.story?.hobby,
@@ -151,7 +266,7 @@ function ShopSearchContent() {
           店舗検索・推し店主ストーリー
         </h1>
         <p className="text-sm text-slate-600">
-          お店の情報、店長のこだわり・失敗談、おすすめメニューや常連の裏ワザをチェックできます。
+          営業時間・住所・アクセス、料理＆ドリンクメニュー（好き投票）、店長のこだわりをチェックできます。
         </p>
       </header>
 
@@ -161,7 +276,7 @@ function ShopSearchContent() {
           type="text"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          placeholder="店名・ジャンル・こだわり・メニュー名で検索..."
+          placeholder="店名・駅/住所・メニュー名・店長のこだわりで検索..."
           className="w-full rounded-lg border px-3 py-2 text-sm"
         />
 
@@ -183,7 +298,7 @@ function ShopSearchContent() {
         </div>
       </div>
 
-      {/* 店舗一覧＋店長のユニーク投稿＆メニュー攻略 */}
+      {/* 店舗一覧 */}
       {loading ? (
         <p className="py-8 text-center text-sm text-slate-500">読み込み中...</p>
       ) : filteredShops.length === 0 ? (
@@ -191,10 +306,13 @@ function ShopSearchContent() {
           条件に一致する店舗が見つかりませんでした。
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {filteredShops.map((shop) => {
             const st = shop.story;
             const mg = shop.menuGuide;
+            const foodList = shop.menuItems.filter((m) => m.menu_type === 'food');
+            const drinkList = shop.menuItems.filter((m) => m.menu_type === 'drink');
+
             const hasStory = Boolean(
               st &&
                 (st.obsessive_detail ||
@@ -211,7 +329,9 @@ function ShopSearchContent() {
                   mg.unlucky_menu ||
                   mg.regular_tip)
             );
-            const hasAnyDetail = hasStory || hasMenuGuide;
+            const hasMenuItems = shop.menuItems.length > 0;
+            const hasAnyDetail = hasStory || hasMenuGuide || hasMenuItems;
+
             const isOpen = openShopId === shop.id;
             const isFromQuiz = focusShopId === shop.id;
             const genreLabel = shop.genre || shop.category || '飲食店';
@@ -223,7 +343,17 @@ function ShopSearchContent() {
                   isFromQuiz ? 'ring-2 ring-emerald-800/50' : ''
                 }`}
               >
-                <div className="p-4">
+                {shop.photo_url && (
+                  <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100">
+                    <img
+                      src={shop.photo_url}
+                      alt={shop.name}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+
+                <div className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-medium text-slate-500">
@@ -233,10 +363,15 @@ function ShopSearchContent() {
                         {shop.name}
                       </h2>
                     </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
                       {isFromQuiz && (
                         <span className="rounded-full bg-emerald-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
                           クイズの対象店舗
+                        </span>
+                      )}
+                      {hasMenuItems && (
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                          メニュー{shop.menuItems.length}品
                         </span>
                       )}
                       {hasStory && (
@@ -244,32 +379,182 @@ function ShopSearchContent() {
                           店長ストーリーあり
                         </span>
                       )}
-                      {hasMenuGuide && (
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
-                          推しメニューあり
-                        </span>
-                      )}
                     </div>
                   </div>
 
-                  {shop.address && (
-                    <p className="mt-1 text-xs text-slate-500">{shop.address}</p>
-                  )}
+                  {/* 店舗基本情報 */}
+                  <dl className="grid grid-cols-1 gap-1.5 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-2">
+                    {shop.business_hours && (
+                      <div>
+                        <dt className="font-bold text-slate-500">営業時間</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900">
+                          {shop.business_hours}
+                        </dd>
+                      </div>
+                    )}
+                    {shop.closed_days && (
+                      <div>
+                        <dt className="font-bold text-slate-500">定休日</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900">
+                          {shop.closed_days}
+                        </dd>
+                      </div>
+                    )}
+                    {shop.address && (
+                      <div>
+                        <dt className="font-bold text-slate-500">住所</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900">
+                          {shop.address}
+                        </dd>
+                      </div>
+                    )}
+                    {shop.access_info && (
+                      <div>
+                        <dt className="font-bold text-slate-500">アクセス</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900">
+                          {shop.access_info}
+                        </dd>
+                      </div>
+                    )}
+                    {shop.phone && (
+                      <div>
+                        <dt className="font-bold text-slate-500">電話番号</dt>
+                        <dd className="mt-0.5 font-medium text-slate-900">
+                          <a href={`tel:${shop.phone}`} className="underline">
+                            {shop.phone}
+                          </a>
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
 
+                  {/* 詳細展開（料理・ドリンク＋好き投票／メニュー攻略／店長ストーリー） */}
                   {hasAnyDetail ? (
-                    <div className="mt-4 space-y-2.5">
+                    <div className="space-y-2.5 pt-1">
                       <button
                         type="button"
                         onClick={() => setOpenShopId(isOpen ? null : shop.id)}
                         className="w-full rounded-lg bg-emerald-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
                       >
                         {isOpen
-                          ? '▲ 詳細を閉じる'
-                          : `▼ ${st?.owner_nickname || '店長'}のストーリー＆推しメニューを見る`}
+                          ? '▲ メニュー・店長ストーリーを閉じる'
+                          : `▼ メニュー（好き投票）・${st?.owner_nickname || '店長'}のストーリーを見る`}
                       </button>
 
                       {isOpen && (
                         <div className="space-y-4 pt-2">
+                          {/* 料理＆ドリンクメニュー一覧 ＋ 好きなメニュー投票 */}
+                          {hasMenuItems && (
+                            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                              <div className="flex items-center justify-between">
+                                <p className="text-xs font-extrabold text-slate-900">
+                                  📋 メニュー一覧（好きなメニューに投票できます）
+                                </p>
+                                <span className="text-[11px] text-slate-500">
+                                  1人1メニュー1票
+                                </span>
+                              </div>
+
+                              {foodList.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[11px] font-bold text-slate-600">
+                                    🍽️ 料理
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {foodList.map((item) => {
+                                      const voted = Boolean(votedMenuIds[item.id]);
+                                      return (
+                                        <div
+                                          key={item.id}
+                                          className="flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-xs"
+                                        >
+                                          <div className="min-w-0">
+                                            <p className="font-bold text-slate-900">
+                                              {item.name}
+                                              {item.price ? (
+                                                <span className="ml-1.5 font-semibold text-emerald-800">
+                                                  {item.price}
+                                                </span>
+                                              ) : null}
+                                            </p>
+                                            {item.description && (
+                                              <p className="text-[11px] text-slate-500">
+                                                {item.description}
+                                              </p>
+                                            )}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            disabled={voted || votingMenuId === item.id}
+                                            onClick={() =>
+                                              void handleVoteMenu(shop.id, item.id)
+                                            }
+                                            className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                                              voted
+                                                ? 'border-emerald-700 bg-emerald-700 text-white'
+                                                : 'border-emerald-900 bg-white text-emerald-900 hover:bg-emerald-50'
+                                            }`}
+                                          >
+                                            {voted ? '♥ 投票済み' : '♥ 好き'} ({item.voteCount})
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {drinkList.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[11px] font-bold text-slate-600">
+                                    🥤 ドリンク
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {drinkList.map((item) => {
+                                      const voted = Boolean(votedMenuIds[item.id]);
+                                      return (
+                                        <div
+                                          key={item.id}
+                                          className="flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-xs"
+                                        >
+                                          <div className="min-w-0">
+                                            <p className="font-bold text-slate-900">
+                                              {item.name}
+                                              {item.price ? (
+                                                <span className="ml-1.5 font-semibold text-emerald-800">
+                                                  {item.price}
+                                                </span>
+                                              ) : null}
+                                            </p>
+                                            {item.description && (
+                                              <p className="text-[11px] text-slate-500">
+                                                {item.description}
+                                              </p>
+                                            )}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            disabled={voted || votingMenuId === item.id}
+                                            onClick={() =>
+                                              void handleVoteMenu(shop.id, item.id)
+                                            }
+                                            className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                                              voted
+                                                ? 'border-emerald-700 bg-emerald-700 text-white'
+                                                : 'border-emerald-900 bg-white text-emerald-900 hover:bg-emerald-50'
+                                            }`}
+                                          >
+                                            {voted ? '♥ 投票済み' : '♥ 好き'} ({item.voteCount})
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {/* メニュー攻略＆常連の裏ワザ */}
                           {hasMenuGuide && mg && (
                             <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
@@ -302,7 +587,7 @@ function ShopSearchContent() {
                                   </p>
                                 )}
                                 {mg.regular_tip && (
-                                  <div className="mt-2 rounded-lg bg-white p-2.5 text-xs text-emerald-950 border border-emerald-200/70">
+                                  <div className="mt-2 rounded-lg border border-emerald-200/70 bg-white p-2.5 text-xs text-emerald-950">
                                     <span className="font-bold">💡 常連の裏ワザ：</span>
                                     <p className="mt-0.5 whitespace-pre-line leading-relaxed">
                                       {mg.regular_tip}
@@ -362,8 +647,8 @@ function ShopSearchContent() {
                       )}
                     </div>
                   ) : (
-                    <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">
-                      店長のユニーク投稿・推しメニューは準備中です（店舗管理画面から投稿できます）。
+                    <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">
+                      メニュー・店長ストーリーは準備中です（店舗管理画面から登録できます）。
                     </p>
                   )}
                 </div>
