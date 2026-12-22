@@ -1,92 +1,19 @@
 'use client';
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
 
-const LAST_READ_KEY = 'recoria_consult_last_read_at';
-
+/**
+ * 既存の MobileBottomNav 等からインポートされていてもビルドエラーにしないための互換フック
+ * （相談・比較の廃止に合わせて常に0を返す）
+ */
 export function useUnreadConsultCount() {
-  const pathname = usePathname();
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  const pathnameRef = useRef(pathname);
-
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
-
-  const fetchUnreadCount = useCallback(async () => {
-    try {
-      const lastReadAt =
-        typeof window !== 'undefined'
-          ? window.localStorage.getItem(LAST_READ_KEY)
-          : null;
-
-      let query = supabase
-        .from('consultation_chats')
-        .select('id, created_at')
-        .eq('sender_type', 'company');
-
-      if (lastReadAt) {
-        query = query.gt('created_at', lastReadAt);
-      }
-
-      const { data, error } = await query;
-      if (!error && Array.isArray(data)) {
-        setUnreadCount(data.length);
-      }
-    } catch {
-      // 通信エラー時は既存表示を維持
-    }
-  }, []);
-
-  useEffect(() => {
-    if (pathname?.startsWith('/consult')) {
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(LAST_READ_KEY, new Date().toISOString());
-      }
-      setUnreadCount(0);
-    } else {
-      void fetchUnreadCount();
-    }
-  }, [pathname, fetchUnreadCount]);
-
-  useEffect(() => {
-    // SiteHeader と MobileBottomNav で同時利用しても衝突しないユニーク名を生成
-    const uniqueChannelName = `header-company-replies-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2, 9)}`;
-
-    const channel = supabase
-      .channel(uniqueChannelName)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'consultation_chats',
-          filter: 'sender_type=eq.company',
-        },
-        () => {
-          if (!pathnameRef.current?.startsWith('/consult')) {
-            void fetchUnreadCount();
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [fetchUnreadCount]);
-
-  return unreadCount;
+  return 0;
 }
 
 export default function SiteHeader() {
   const pathname = usePathname();
-  const unreadCount = useUnreadConsultCount();
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E6E1D6] bg-[#F7F5F0]/95 backdrop-blur-sm">
@@ -100,36 +27,37 @@ export default function SiteHeader() {
           </span>
         </Link>
 
-        {/* PC・タブレット向けナビ（CPL管理・分析は店舗管理へ統合） */}
+        {/* PC・タブレット向けナビ */}
         <nav className="hidden md:flex items-center gap-4 text-xs font-medium text-[#6B6A64]">
-          <Link href="/" className="hover:text-[#244B3E] transition-colors">
+          <Link
+            href="/"
+            className={`transition-colors hover:text-[#244B3E] ${
+              pathname === '/' ? 'font-bold text-[#244B3E]' : ''
+            }`}
+          >
             お店を探す
           </Link>
-          <Link href="/tours" className="hover:text-[#244B3E] transition-colors">
-            SHOP TOUR
-          </Link>
-          <Link href="/coupons" className="hover:text-[#244B3E] transition-colors">
-            クーポン
+          <Link
+            href="/search"
+            className={`transition-colors hover:text-[#244B3E] ${
+              pathname?.startsWith('/search') ? 'font-bold text-[#244B3E]' : ''
+            }`}
+          >
+            店舗検索
           </Link>
           <Link
-            href="/consult"
-            className="inline-flex items-center gap-1.5 hover:text-[#244B3E] transition-colors"
+            href="/coupons"
+            className={`transition-colors hover:text-[#244B3E] ${
+              pathname?.startsWith('/coupons') ? 'font-bold text-[#244B3E]' : ''
+            }`}
           >
-            <span>相談・比較</span>
-            {unreadCount > 0 && (
-              <span
-                aria-label={`未読メッセージ${unreadCount}件`}
-                className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
-              >
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
+            クーポン
           </Link>
           <span className="h-3.5 w-px bg-[#D6CFC2]" />
           <Link
-            href="/shop/dashboard"
+            href="/owner/dashboard"
             className={`rounded-md border px-3 py-1.5 text-xs transition-colors ${
-              pathname?.startsWith('/shop/dashboard')
+              pathname?.startsWith('/owner/dashboard')
                 ? 'border-[#244B3E] bg-[#244B3E] text-white'
                 : 'border-[#E6E1D6] bg-white text-[#2B2B28] hover:border-[#244B3E] hover:text-[#244B3E]'
             }`}
@@ -138,14 +66,23 @@ export default function SiteHeader() {
           </Link>
         </nav>
 
-        {/* スマホ向け右端メニュー（CPL・分析を削除してスッキリ化） */}
+        {/* スマホ向け右端メニュー */}
         <div className="flex md:hidden items-center gap-3 text-[11px] font-medium text-[#6B6A64]">
-          <Link href="/tours" className="hover:text-[#244B3E]">
-            SHOP TOUR
+          <Link
+            href="/search"
+            className={`hover:text-[#244B3E] ${
+              pathname?.startsWith('/search') ? 'font-bold text-[#244B3E]' : ''
+            }`}
+          >
+            店舗検索
           </Link>
           <Link
-            href="/shop/dashboard"
-            className="rounded border border-[#E6E1D6] bg-white px-2.5 py-1 text-[#2B2B28]"
+            href="/owner/dashboard"
+            className={`rounded border px-2.5 py-1 ${
+              pathname?.startsWith('/owner/dashboard')
+                ? 'border-[#244B3E] bg-[#244B3E] text-white'
+                : 'border-[#E6E1D6] bg-white text-[#2B2B28]'
+            }`}
           >
             店舗管理
           </Link>
