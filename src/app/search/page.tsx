@@ -14,6 +14,14 @@ type OwnerStory = {
   is_published: boolean;
 };
 
+type MenuGuide = {
+  must_try_menu: string | null;
+  hidden_ace_menu: string | null;
+  cospa_menu: string | null;
+  unlucky_menu: string | null;
+  regular_tip: string | null;
+};
+
 type ShopWithStory = {
   id: string;
   name: string;
@@ -22,6 +30,7 @@ type ShopWithStory = {
   category?: string | null;
   address?: string | null;
   story: OwnerStory | null;
+  menuGuide: MenuGuide | null;
 };
 
 function ShopSearchContent() {
@@ -38,13 +47,15 @@ function ShopSearchContent() {
     const loadShopsAndStories = async () => {
       setLoading(true);
 
-      const [{ data: shopData }, { data: storyData }] = await Promise.all([
-        supabase.from('shops').select('*'),
-        supabase
-          .from('store_owner_stories')
-          .select('*')
-          .eq('is_published', true),
-      ]);
+      const [{ data: shopData }, { data: storyData }, { data: menuData }] =
+        await Promise.all([
+          supabase.from('shops').select('*'),
+          supabase
+            .from('store_owner_stories')
+            .select('*')
+            .eq('is_published', true),
+          supabase.from('store_menu_guides').select('*'),
+        ]);
 
       const storyMap = new Map<string, OwnerStory>();
       (storyData ?? []).forEach((st: any) => {
@@ -59,6 +70,17 @@ function ShopSearchContent() {
         });
       });
 
+      const menuMap = new Map<string, MenuGuide>();
+      (menuData ?? []).forEach((mg: any) => {
+        menuMap.set(mg.shop_id, {
+          must_try_menu: mg.must_try_menu ?? null,
+          hidden_ace_menu: mg.hidden_ace_menu ?? null,
+          cospa_menu: mg.cospa_menu ?? null,
+          unlucky_menu: mg.unlucky_menu ?? null,
+          regular_tip: mg.regular_tip ?? null,
+        });
+      });
+
       const merged: ShopWithStory[] = (shopData ?? []).map((s: any) => ({
         id: s.id,
         name: s.name,
@@ -67,6 +89,7 @@ function ShopSearchContent() {
         category: s.category ?? null,
         address: s.address ?? null,
         story: storyMap.get(s.id) ?? null,
+        menuGuide: menuMap.get(s.id) ?? null,
       }));
 
       // クイズから ?shopId=... で遷移してきた店舗を一覧の先頭に配置し、ストーリーを開く
@@ -104,6 +127,11 @@ function ShopSearchContent() {
         shop.story?.founding_episode,
         shop.story?.failure_story,
         shop.story?.unlucky_menu_comment,
+        shop.menuGuide?.must_try_menu,
+        shop.menuGuide?.hidden_ace_menu,
+        shop.menuGuide?.cospa_menu,
+        shop.menuGuide?.unlucky_menu,
+        shop.menuGuide?.regular_tip,
       ]
         .filter(Boolean)
         .join(' ')
@@ -123,7 +151,7 @@ function ShopSearchContent() {
           店舗検索・推し店主ストーリー
         </h1>
         <p className="text-sm text-slate-600">
-          飲食店の情報と、店長の細かすぎるこだわり・趣味・創業秘話・失敗談をチェックできます。
+          お店の情報、店長のこだわり・失敗談、おすすめメニューや常連の裏ワザをチェックできます。
         </p>
       </header>
 
@@ -133,7 +161,7 @@ function ShopSearchContent() {
           type="text"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          placeholder="店名・ジャンル・店長のこだわりで検索..."
+          placeholder="店名・ジャンル・こだわり・メニュー名で検索..."
           className="w-full rounded-lg border px-3 py-2 text-sm"
         />
 
@@ -155,7 +183,7 @@ function ShopSearchContent() {
         </div>
       </div>
 
-      {/* 店舗一覧＋店長のユニーク投稿 */}
+      {/* 店舗一覧＋店長のユニーク投稿＆メニュー攻略 */}
       {loading ? (
         <p className="py-8 text-center text-sm text-slate-500">読み込み中...</p>
       ) : filteredShops.length === 0 ? (
@@ -166,6 +194,7 @@ function ShopSearchContent() {
         <div className="space-y-4">
           {filteredShops.map((shop) => {
             const st = shop.story;
+            const mg = shop.menuGuide;
             const hasStory = Boolean(
               st &&
                 (st.obsessive_detail ||
@@ -174,6 +203,15 @@ function ShopSearchContent() {
                   st.failure_story ||
                   st.unlucky_menu_comment)
             );
+            const hasMenuGuide = Boolean(
+              mg &&
+                (mg.must_try_menu ||
+                  mg.hidden_ace_menu ||
+                  mg.cospa_menu ||
+                  mg.unlucky_menu ||
+                  mg.regular_tip)
+            );
+            const hasAnyDetail = hasStory || hasMenuGuide;
             const isOpen = openShopId === shop.id;
             const isFromQuiz = focusShopId === shop.id;
             const genreLabel = shop.genre || shop.category || '飲食店';
@@ -206,6 +244,11 @@ function ShopSearchContent() {
                           店長ストーリーあり
                         </span>
                       )}
+                      {hasMenuGuide && (
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                          推しメニューあり
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -213,7 +256,7 @@ function ShopSearchContent() {
                     <p className="mt-1 text-xs text-slate-500">{shop.address}</p>
                   )}
 
-                  {hasStory && st ? (
+                  {hasAnyDetail ? (
                     <div className="mt-4 space-y-2.5">
                       <button
                         type="button"
@@ -221,50 +264,98 @@ function ShopSearchContent() {
                         className="w-full rounded-lg bg-emerald-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
                       >
                         {isOpen
-                          ? '▲ 店長のユニーク投稿を閉じる'
-                          : `▼ ${st.owner_nickname || '店長'}のユニーク投稿を見る`}
+                          ? '▲ 詳細を閉じる'
+                          : `▼ ${st?.owner_nickname || '店長'}のストーリー＆推しメニューを見る`}
                       </button>
 
                       {isOpen && (
-                        <div className="space-y-2 pt-2">
-                          {st.obsessive_detail && (
-                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                              <span className="font-bold">🔬 細かすぎるこだわり：</span>
-                              <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                {st.obsessive_detail}
+                        <div className="space-y-4 pt-2">
+                          {/* メニュー攻略＆常連の裏ワザ */}
+                          {hasMenuGuide && mg && (
+                            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                              <p className="text-xs font-extrabold text-emerald-950">
+                                🍽️ メニュー攻略＆常連の裏ワザ
                               </p>
+                              <div className="space-y-1.5 text-xs text-slate-800">
+                                {mg.must_try_menu && (
+                                  <p>
+                                    <span className="font-bold">🥇 まずはコレ！：</span>
+                                    {mg.must_try_menu}
+                                  </p>
+                                )}
+                                {mg.hidden_ace_menu && (
+                                  <p>
+                                    <span className="font-bold">💎 隠れエース：</span>
+                                    {mg.hidden_ace_menu}
+                                  </p>
+                                )}
+                                {mg.cospa_menu && (
+                                  <p>
+                                    <span className="font-bold">💰 神コスパ：</span>
+                                    {mg.cospa_menu}
+                                  </p>
+                                )}
+                                {mg.unlucky_menu && (
+                                  <p>
+                                    <span className="font-bold">😢 不遇の逸品：</span>
+                                    {mg.unlucky_menu}
+                                  </p>
+                                )}
+                                {mg.regular_tip && (
+                                  <div className="mt-2 rounded-lg bg-white p-2.5 text-xs text-emerald-950 border border-emerald-200/70">
+                                    <span className="font-bold">💡 常連の裏ワザ：</span>
+                                    <p className="mt-0.5 whitespace-pre-line leading-relaxed">
+                                      {mg.regular_tip}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           )}
-                          {st.hobby && (
-                            <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
-                              <span className="font-bold">🎮 趣味・プライベート：</span>
-                              <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                {st.hobby}
-                              </p>
-                            </div>
-                          )}
-                          {st.founding_episode && (
-                            <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-950">
-                              <span className="font-bold">🔥 創業エピソード：</span>
-                              <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                {st.founding_episode}
-                              </p>
-                            </div>
-                          )}
-                          {st.failure_story && (
-                            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950">
-                              <span className="font-bold">😅 笑える失敗談・裏話：</span>
-                              <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                {st.failure_story}
-                              </p>
-                            </div>
-                          )}
-                          {st.unlucky_menu_comment && (
-                            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800">
-                              <span className="font-bold">😢 不遇の逸品への嘆き：</span>
-                              <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                {st.unlucky_menu_comment}
-                              </p>
+
+                          {/* 店長のユニーク投稿 */}
+                          {hasStory && st && (
+                            <div className="space-y-2">
+                              {st.obsessive_detail && (
+                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                                  <span className="font-bold">🔬 細かすぎるこだわり：</span>
+                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                    {st.obsessive_detail}
+                                  </p>
+                                </div>
+                              )}
+                              {st.hobby && (
+                                <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+                                  <span className="font-bold">🎮 趣味・プライベート：</span>
+                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                    {st.hobby}
+                                  </p>
+                                </div>
+                              )}
+                              {st.founding_episode && (
+                                <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-950">
+                                  <span className="font-bold">🔥 創業エピソード：</span>
+                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                    {st.founding_episode}
+                                  </p>
+                                </div>
+                              )}
+                              {st.failure_story && (
+                                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950">
+                                  <span className="font-bold">😅 笑える失敗談・裏話：</span>
+                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                    {st.failure_story}
+                                  </p>
+                                </div>
+                              )}
+                              {st.unlucky_menu_comment && (
+                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800">
+                                  <span className="font-bold">😢 不遇の逸品への嘆き：</span>
+                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
+                                    {st.unlucky_menu_comment}
+                                  </p>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -272,7 +363,7 @@ function ShopSearchContent() {
                     </div>
                   ) : (
                     <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">
-                      店長のユニーク投稿は準備中です（店舗管理画面から投稿できます）。
+                      店長のユニーク投稿・推しメニューは準備中です（店舗管理画面から投稿できます）。
                     </p>
                   )}
                 </div>
