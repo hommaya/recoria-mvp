@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 
 type BasicShopForm = {
@@ -41,12 +43,6 @@ type MenuGuideForm = {
   regular_tip: string;
 };
 
-type HygienePrivateData = {
-  hybrid_score: number;
-  last_inspected_at: string | null;
-  latest_delta_alert: boolean;
-};
-
 type ShopOption = {
   id: string;
   name: string;
@@ -54,10 +50,48 @@ type ShopOption = {
   category?: string | null;
 };
 
-export default function OwnerDashboardPage() {
+type BarrierDetailRow = {
+  id: string;
+  stage_number: number;
+  barrier_category: string | null;
+  selected_codes: string[] | string | null;
+  created_at: string;
+};
+
+type VoteRow = {
+  id: string;
+  awareness_status: string | null;
+  barriers: string[] | null;
+  wants_video: string | null;
+  created_at: string;
+};
+
+const STAGE_LABELS: Record<number, string> = {
+  1: 'STEP 1：外観・入りやすさ',
+  2: 'STEP 2：価格・メニューの明確さ',
+  3: 'STEP 3：営業・接客への安心感',
+  4: 'STEP 4：利用シーン・気軽さ',
+  5: 'STEP 5：店舗情報・アクセス',
+  6: 'STEP 6：口コミ・信頼感',
+};
+
+const BARRIER_LABELS: Record<string, string> = {
+  no_interior_view: '中が見えない・清潔感',
+  unclear_price: '料金が不明・相場不安',
+  hard_sell: '営業・勧誘されそう',
+  just_looking_unclear: '見るだけ・1人利用が不明',
+  other: 'その他',
+};
+
+function OwnerDashboardContent() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'analytics' ? 'analytics' : 'info';
+
+  const [activeTab, setActiveTab] = useState<'info' | 'analytics'>(initialTab);
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [shopId, setShopId] = useState<string>('');
 
+  // 店舗情報タブ用
   const [basicForm, setBasicForm] = useState<BasicShopForm>({
     name: '',
     business_hours: '',
@@ -67,7 +101,6 @@ export default function OwnerDashboardPage() {
     phone: '',
     photo_url: '',
   });
-
   const [menuItems, setMenuItems] = useState<MenuItemRow[]>([]);
   const [newMenuType, setNewMenuType] = useState<'food' | 'drink'>('food');
   const [newMenuName, setNewMenuName] = useState('');
@@ -93,10 +126,18 @@ export default function OwnerDashboardPage() {
     regular_tip: '',
   });
 
-  const [hygiene, setHygiene] = useState<HygienePrivateData | null>(null);
+  // 分析データタブ用
+  const [votes, setVotes] = useState<VoteRow[]>([]);
+  const [barrierDetails, setBarrierDetails] = useState<BarrierDetailRow[]>([]);
+  const [menuVoteCounts, setMenuVoteCounts] = useState<Record<string, number>>({});
+
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(searchParams.get('tab') === 'analytics' ? 'analytics' : 'info');
+  }, [searchParams]);
 
   const loadShopDetails = async (targetId: string) => {
     if (!targetId) return;
@@ -106,7 +147,9 @@ export default function OwnerDashboardPage() {
       { data: menuRows },
       { data: storyData },
       { data: menuGuideData },
-      { data: hygieneData },
+      { data: voteRows },
+      { data: barrierRows },
+      { data: voteCountRows },
     ] = await Promise.all([
       supabase.from('shops').select('*').eq('id', targetId).maybeSingle(),
       supabase
@@ -126,10 +169,19 @@ export default function OwnerDashboardPage() {
         .eq('shop_id', targetId)
         .maybeSingle(),
       supabase
-        .from('store_hygiene_private')
-        .select('hybrid_score, last_inspected_at, latest_delta_alert')
+        .from('votes')
+        .select('id, awareness_status, barriers, wants_video, created_at')
         .eq('shop_id', targetId)
-        .maybeSingle(),
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('unvisited_barrier_details')
+        .select('id, stage_number, barrier_category, selected_codes, created_at')
+        .eq('shop_id', targetId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('store_menu_vote_counts')
+        .select('menu_item_id, vote_count')
+        .eq('shop_id', targetId),
     ]);
 
     if (shopRow) {
@@ -186,7 +238,14 @@ export default function OwnerDashboardPage() {
       });
     }
 
-    setHygiene(hygieneData ?? null);
+    setVotes((voteRows ?? []) as VoteRow[]);
+    setBarrierDetails((barrierRows ?? []) as BarrierDetailRow[]);
+
+    const counts: Record<string, number> = {};
+    (voteCountRows ?? []).forEach((vc: any) => {
+      counts[vc.menu_item_id] = Number(vc.vote_count ?? 0);
+    });
+    setMenuVoteCounts(counts);
   };
 
   useEffect(() => {
@@ -240,7 +299,7 @@ export default function OwnerDashboardPage() {
         ...prev,
         photo_url: publicUrlData.publicUrl,
       }));
-      setMessage('写真をアップロードしました。「すべて保存する」で店舗情報に反映されます。');
+      setMessage('写真をアップロードしました。「保存する」で店舗情報に反映されます。');
     } finally {
       setUploadingPhoto(false);
       e.target.value = '';
@@ -310,40 +369,37 @@ export default function OwnerDashboardPage() {
 
     const now = new Date().toISOString();
 
-    const [
-      { error: shopErr },
-      { error: storyErr },
-      { error: menuGuideErr },
-    ] = await Promise.all([
-      supabase
-        .from('shops')
-        .update({
-          name: basicForm.name.trim() || '名称未設定店舗',
-          business_hours: basicForm.business_hours.trim() || null,
-          closed_days: basicForm.closed_days.trim() || null,
-          address: basicForm.address.trim() || null,
-          access_info: basicForm.access_info.trim() || null,
-          phone: basicForm.phone.trim() || null,
-          photo_url: basicForm.photo_url.trim() || null,
-        })
-        .eq('id', shopId),
-      supabase.from('store_owner_stories').upsert(
-        {
-          shop_id: shopId,
-          ...form,
-          updated_at: now,
-        },
-        { onConflict: 'shop_id' }
-      ),
-      supabase.from('store_menu_guides').upsert(
-        {
-          shop_id: shopId,
-          ...menuGuide,
-          updated_at: now,
-        },
-        { onConflict: 'shop_id' }
-      ),
-    ]);
+    const [{ error: shopErr }, { error: storyErr }, { error: menuGuideErr }] =
+      await Promise.all([
+        supabase
+          .from('shops')
+          .update({
+            name: basicForm.name.trim() || '名称未設定店舗',
+            business_hours: basicForm.business_hours.trim() || null,
+            closed_days: basicForm.closed_days.trim() || null,
+            address: basicForm.address.trim() || null,
+            access_info: basicForm.access_info.trim() || null,
+            phone: basicForm.phone.trim() || null,
+            photo_url: basicForm.photo_url.trim() || null,
+          })
+          .eq('id', shopId),
+        supabase.from('store_owner_stories').upsert(
+          {
+            shop_id: shopId,
+            ...form,
+            updated_at: now,
+          },
+          { onConflict: 'shop_id' }
+        ),
+        supabase.from('store_menu_guides').upsert(
+          {
+            shop_id: shopId,
+            ...menuGuide,
+            updated_at: now,
+          },
+          { onConflict: 'shop_id' }
+        ),
+      ]);
 
     setSaving(false);
 
@@ -357,9 +413,69 @@ export default function OwnerDashboardPage() {
           s.id === shopId ? { ...s, name: basicForm.name.trim() || s.name } : s
         )
       );
-      setMessage('店舗の基本情報・写真・ストーリーを保存しました！店舗検索ページに反映されます。');
+      setMessage('店舗の基本情報・写真・ストーリーを保存しました！');
     }
   };
+
+  // 分析データの集計
+  const analytics = useMemo(() => {
+    const totalVotes = votes.length;
+    const visitedCount = votes.filter((v) => v.awareness_status === 'visited').length;
+    const unvisitedCount = totalVotes - visitedCount;
+
+    const barrierCounts: Record<string, number> = {
+      no_interior_view: 0,
+      unclear_price: 0,
+      hard_sell: 0,
+      just_looking_unclear: 0,
+      other: 0,
+    };
+    votes.forEach((v) => {
+      if (Array.isArray(v.barriers)) {
+        v.barriers.forEach((b) => {
+          barrierCounts[b] = (barrierCounts[b] ?? 0) + 1;
+        });
+      }
+    });
+
+    const stageStats: Record<number, { count: number; codes: Record<string, number> }> = {
+      1: { count: 0, codes: {} },
+      2: { count: 0, codes: {} },
+      3: { count: 0, codes: {} },
+      4: { count: 0, codes: {} },
+      5: { count: 0, codes: {} },
+      6: { count: 0, codes: {} },
+    };
+
+    barrierDetails.forEach((row) => {
+      const st = Number(row.stage_number);
+      if (stageStats[st]) {
+        stageStats[st].count += 1;
+        const arr = Array.isArray(row.selected_codes)
+          ? row.selected_codes
+          : typeof row.selected_codes === 'string'
+            ? [row.selected_codes]
+            : [];
+        arr.forEach((code) => {
+          if (!code) return;
+          stageStats[st].codes[code] = (stageStats[st].codes[code] ?? 0) + 1;
+        });
+      }
+    });
+
+    const rankedMenus = [...menuItems]
+      .map((m) => ({ ...m, votes: menuVoteCounts[m.id] ?? 0 }))
+      .sort((a, b) => b.votes - a.votes);
+
+    return {
+      totalVotes,
+      visitedCount,
+      unvisitedCount,
+      barrierCounts,
+      stageStats,
+      rankedMenus,
+    };
+  }, [votes, barrierDetails, menuItems, menuVoteCounts]);
 
   const foodItems = menuItems.filter((m) => m.menu_type === 'food');
   const drinkItems = menuItems.filter((m) => m.menu_type === 'drink');
@@ -383,438 +499,519 @@ export default function OwnerDashboardPage() {
         )}
       </div>
 
-      {/* 非公開：ハイブリッド衛生信用スコア＆有料点検導線 */}
-      <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-amber-950">
-            ハイブリッド衛生信用スコア（店舗限定・非公開）
-          </h2>
-          <span className="rounded bg-amber-200/80 px-2 py-0.5 text-xs font-medium text-amber-900">
-            お客様には非表示
-          </span>
-        </div>
-
-        <p className="text-3xl font-extrabold text-amber-950">
-          {hygiene ? `${hygiene.hybrid_score}点` : '未計測'}
-          <span className="ml-2 text-sm font-normal text-amber-800">/ 100点</span>
-        </p>
-
-        {hygiene?.latest_delta_alert && (
-          <div className="rounded-lg bg-red-100 p-2.5 text-xs font-medium text-red-900">
-            お客様からの評価で「△（気になった）」が検知されています。改善や清掃・点検のご相談をぜひご活用ください。
-          </div>
-        )}
-
-        <p className="text-xs text-amber-900 leading-relaxed">
-          年1回のプロ点検を受けると、店舗ページでの安心アピールや改善サポートにつなげられます（月額5,000円〜）。
-        </p>
-      </section>
-
-      {/* メニュー一覧（料理・ドリンク）の追加・削除 */}
-      <section className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
-        <h2 className="font-bold text-lg text-slate-900">
-          メニュー一覧登録（料理・ドリンク）
-        </h2>
-        <p className="text-xs text-slate-500">
-          登録したメニューは店舗検索ページに表示され、お客様が「好きなメニュー投票」できるようになります。
-        </p>
-
-        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <select
-              value={newMenuType}
-              onChange={(e) => setNewMenuType(e.target.value as 'food' | 'drink')}
-              className="rounded-lg border bg-white px-3 py-2 text-sm font-bold text-slate-800"
-            >
-              <option value="food">🍽️ 料理</option>
-              <option value="drink">🥤 ドリンク</option>
-            </select>
-            <input
-              type="text"
-              value={newMenuName}
-              onChange={(e) => setNewMenuName(e.target.value)}
-              placeholder="メニュー名（例：特製醤油らーめん）"
-              className="rounded-lg border bg-white px-3 py-2 text-sm sm:col-span-2"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              type="text"
-              value={newMenuPrice}
-              onChange={(e) => setNewMenuPrice(e.target.value)}
-              placeholder="価格（例：980円）"
-              className="rounded-lg border bg-white px-3 py-2 text-sm"
-            />
-            <input
-              type="text"
-              value={newMenuDesc}
-              onChange={(e) => setNewMenuDesc(e.target.value)}
-              placeholder="ひとこと説明（任意・例：自家製チャーシュー2枚）"
-              className="rounded-lg border bg-white px-3 py-2 text-sm sm:col-span-2"
-            />
-          </div>
-
-          <button
-            type="button"
-            disabled={addingMenu}
-            onClick={() => void handleAddMenuItem()}
-            className="w-full rounded-lg bg-emerald-900 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-          >
-            {addingMenu ? '追加中...' : '+ メニューを1件追加する'}
-          </button>
-        </div>
-
-        {/* 登録済み一覧 */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <h3 className="text-xs font-extrabold text-slate-700">
-              🍽️ 料理メニュー（{foodItems.length}件）
-            </h3>
-            {foodItems.length === 0 ? (
-              <p className="text-xs text-slate-400">未登録</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {foodItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-bold text-slate-900">
-                        {item.name}
-                        {item.price ? `（${item.price}）` : ''}
-                      </p>
-                      {item.description && (
-                        <p className="truncate text-[11px] text-slate-500">
-                          {item.description}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteMenuItem(item.id)}
-                      className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
-                    >
-                      削除
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <h3 className="text-xs font-extrabold text-slate-700">
-              🥤 ドリンクメニュー（{drinkItems.length}件）
-            </h3>
-            {drinkItems.length === 0 ? (
-              <p className="text-xs text-slate-400">未登録</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {drinkItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-bold text-slate-900">
-                        {item.name}
-                        {item.price ? `（${item.price}）` : ''}
-                      </p>
-                      {item.description && (
-                        <p className="truncate text-[11px] text-slate-500">
-                          {item.description}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteMenuItem(item.id)}
-                      className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
-                    >
-                      削除
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 基本情報・写真投稿・ストーリー・メニュー攻略の一括保存フォーム */}
-      <form onSubmit={handleSaveAll} className="space-y-6">
-        {/* 店舗基本情報＆写真投稿 */}
-        <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
-          <h2 className="font-bold text-lg text-slate-900">店舗基本情報＆写真投稿</h2>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">店舗名</label>
-            <input
-              type="text"
-              value={basicForm.name}
-              onChange={(e) => setBasicForm({ ...basicForm, name: e.target.value })}
-              placeholder="例：八千代キッチン みなみ"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold mb-1">営業時間</label>
-              <input
-                type="text"
-                value={basicForm.business_hours}
-                onChange={(e) =>
-                  setBasicForm({ ...basicForm, business_hours: e.target.value })
-                }
-                placeholder="例：11:00〜15:00 / 17:30〜22:00"
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold mb-1">定休日</label>
-              <input
-                type="text"
-                value={basicForm.closed_days}
-                onChange={(e) =>
-                  setBasicForm({ ...basicForm, closed_days: e.target.value })
-                }
-                placeholder="例：毎週水曜日・第3木曜日"
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">住所</label>
-            <input
-              type="text"
-              value={basicForm.address}
-              onChange={(e) => setBasicForm({ ...basicForm, address: e.target.value })}
-              placeholder="例：千葉県八千代市八千代台東1-12-3"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold mb-1">アクセス</label>
-              <input
-                type="text"
-                value={basicForm.access_info}
-                onChange={(e) =>
-                  setBasicForm({ ...basicForm, access_info: e.target.value })
-                }
-                placeholder="例：京成八千代台駅 東口から徒歩4分"
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold mb-1">電話番号</label>
-              <input
-                type="text"
-                value={basicForm.phone}
-                onChange={(e) => setBasicForm({ ...basicForm, phone: e.target.value })}
-                placeholder="例：047-400-0000"
-                className="w-full rounded-lg border px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <label className="block text-sm font-semibold">店舗写真投稿</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="file"
-                accept="image/*"
-                disabled={uploadingPhoto}
-                onChange={(e) => void handlePhotoUpload(e)}
-                className="text-xs text-slate-700"
-              />
-              {uploadingPhoto && (
-                <span className="text-xs font-bold text-emerald-800">
-                  アップロード中...
-                </span>
-              )}
-            </div>
-            <input
-              type="text"
-              value={basicForm.photo_url}
-              onChange={(e) =>
-                setBasicForm({ ...basicForm, photo_url: e.target.value })
-              }
-              placeholder="画像URL（アップロードすると自動入力・直接URL入力も可）"
-              className="w-full rounded-lg border bg-white px-3 py-2 text-xs"
-            />
-            {basicForm.photo_url && (
-              <img
-                src={basicForm.photo_url}
-                alt="店舗写真プレビュー"
-                className="mt-2 h-40 w-full rounded-lg object-cover border"
-              />
-            )}
-          </div>
-        </div>
-
-        {/* 推し店主ストーリー投稿 */}
-        <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-lg text-slate-900">推し店主ストーリー投稿</h2>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.is_published}
-                onChange={(e) => setForm({ ...form, is_published: e.target.checked })}
-              />
-              公開する
-            </label>
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">店主のニックネーム</label>
-            <input
-              type="text"
-              value={form.owner_nickname}
-              onChange={(e) => setForm({ ...form, owner_nickname: e.target.value })}
-              placeholder="例：スープ番長・タナカ"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">① 細かすぎるこだわり</label>
-            <textarea
-              rows={2}
-              value={form.obsessive_detail}
-              onChange={(e) => setForm({ ...form, obsessive_detail: e.target.value })}
-              placeholder="例：スープの温度を3本の温度計で測らないと気が済まない"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">② 趣味・プライベート</label>
-            <textarea
-              rows={2}
-              value={form.hobby}
-              onChange={(e) => setForm({ ...form, hobby: e.target.value })}
-              placeholder="例：定休日はガンプラのウェザリング塗装に没頭"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">③ 創業エピソード</label>
-            <textarea
-              rows={2}
-              value={form.founding_episode}
-              onChange={(e) => setForm({ ...form, founding_episode: e.target.value })}
-              placeholder="例：前職を辞めて貯金ゼロから試作の日々をスタート"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">④ 笑える失敗談・裏話</label>
-            <textarea
-              rows={2}
-              value={form.failure_story}
-              onChange={(e) => setForm({ ...form, failure_story: e.target.value })}
-              placeholder="例：オープン初日の朝、お米を炊き忘れて開店30分前に絶望した"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">おまけ：不遇の逸品への嘆き</label>
-            <input
-              type="text"
-              value={form.unlucky_menu_comment}
-              onChange={(e) => setForm({ ...form, unlucky_menu_comment: e.target.value })}
-              placeholder="例：原価ギリギリの角煮丼、なぜか注文率がまだ5%…"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        {/* メニュー攻略＆常連の裏ワザ */}
-        <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
-          <h2 className="font-bold text-lg text-slate-900">メニュー攻略＆常連の裏ワザ</h2>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">🥇 まずはコレ！（定番No.1）</label>
-            <input
-              type="text"
-              value={menuGuide.must_try_menu}
-              onChange={(e) => setMenuGuide({ ...menuGuide, must_try_menu: e.target.value })}
-              placeholder="例：特製ネギ味噌ラーメン（980円）"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">💎 隠れエース（通好み・2番手）</label>
-            <input
-              type="text"
-              value={menuGuide.hidden_ace_menu}
-              onChange={(e) => setMenuGuide({ ...menuGuide, hidden_ace_menu: e.target.value })}
-              placeholder="例：黒胡椒チャーハン（常連のリピート率No.1）"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">💰 神コスパ（値段の割に得した感）</label>
-            <input
-              type="text"
-              value={menuGuide.cospa_menu}
-              onChange={(e) => setMenuGuide({ ...menuGuide, cospa_menu: e.target.value })}
-              placeholder="例：平日ランチの唐揚げ定食（ライス大盛り無料）"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">😢 店主が本当は食べてほしい不遇の逸品</label>
-            <input
-              type="text"
-              value={menuGuide.unlucky_menu}
-              onChange={(e) => setMenuGuide({ ...menuGuide, unlucky_menu: e.target.value })}
-              placeholder="例：手仕込みの炙りチャーシュー丼"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1">💡 常連の裏ワザ・おすすめの食べ方</label>
-            <textarea
-              rows={2}
-              value={menuGuide.regular_tip}
-              onChange={(e) => setMenuGuide({ ...menuGuide, regular_tip: e.target.value })}
-              placeholder="例：後半に卓上の自家製ラー油を2回しすると味が激変します"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        {message && (
-          <p className="rounded-lg bg-slate-100 p-3 text-sm font-medium text-slate-800">
-            {message}
-          </p>
-        )}
-
+      {/* 3ページ切り替えナビ */}
+      <nav className="grid grid-cols-3 gap-2 rounded-xl border bg-white p-1.5 text-center text-xs font-bold shadow-sm">
         <button
-          type="submit"
-          disabled={saving}
-          className="w-full rounded-lg bg-[#244B3E] py-3 text-sm font-bold text-white hover:bg-[#1C3A30] disabled:opacity-50"
+          type="button"
+          onClick={() => setActiveTab('info')}
+          className={`rounded-lg py-2 transition ${
+            activeTab === 'info'
+              ? 'bg-[#244B3E] text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
         >
-          {saving ? '保存中...' : '店舗基本情報・写真・ストーリーを保存する'}
+          店舗情報
         </button>
-      </form>
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={`rounded-lg py-2 transition ${
+            activeTab === 'analytics'
+              ? 'bg-[#244B3E] text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          分析データ
+        </button>
+        <Link
+          href="/owner/hygiene"
+          className="rounded-lg py-2 text-slate-600 transition hover:bg-slate-100"
+        >
+          衛生レベル
+        </Link>
+      </nav>
+
+      {/* ==================== タブ1：店舗情報 ==================== */}
+      {activeTab === 'info' && (
+        <div className="space-y-6">
+          {/* メニュー一覧（料理・ドリンク）の追加・削除 */}
+          <section className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
+            <h2 className="font-bold text-lg text-slate-900">
+              メニュー一覧登録（料理・ドリンク）
+            </h2>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <select
+                  value={newMenuType}
+                  onChange={(e) => setNewMenuType(e.target.value as 'food' | 'drink')}
+                  className="rounded-lg border bg-white px-3 py-2 text-sm font-bold text-slate-800"
+                >
+                  <option value="food">🍽️ 料理</option>
+                  <option value="drink">🥤 ドリンク</option>
+                </select>
+                <input
+                  type="text"
+                  value={newMenuName}
+                  onChange={(e) => setNewMenuName(e.target.value)}
+                  placeholder="メニュー名（例：特製醤油らーめん）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm sm:col-span-2"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={newMenuPrice}
+                  onChange={(e) => setNewMenuPrice(e.target.value)}
+                  placeholder="価格（例：980円）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="text"
+                  value={newMenuDesc}
+                  onChange={(e) => setNewMenuDesc(e.target.value)}
+                  placeholder="ひとこと説明（任意）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm sm:col-span-2"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={addingMenu}
+                onClick={() => void handleAddMenuItem()}
+                className="w-full rounded-lg bg-emerald-900 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {addingMenu ? '追加中...' : '+ メニューを1件追加する'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-xs font-extrabold text-slate-700">
+                  🍽️ 料理（{foodItems.length}件）
+                </h3>
+                {foodItems.length === 0 ? (
+                  <p className="text-xs text-slate-400">未登録</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {foodItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <span className="truncate font-bold text-slate-900">
+                          {item.name}
+                          {item.price ? `（${item.price}）` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMenuItem(item.id)}
+                          className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                        >
+                          削除
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-extrabold text-slate-700">
+                  🥤 ドリンク（{drinkItems.length}件）
+                </h3>
+                {drinkItems.length === 0 ? (
+                  <p className="text-xs text-slate-400">未登録</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {drinkItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <span className="truncate font-bold text-slate-900">
+                          {item.name}
+                          {item.price ? `（${item.price}）` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMenuItem(item.id)}
+                          className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                        >
+                          削除
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <form onSubmit={handleSaveAll} className="space-y-6">
+            {/* 基本情報＆写真投稿 */}
+            <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
+              <h2 className="font-bold text-lg text-slate-900">店舗基本情報＆写真投稿</h2>
+
+              <div>
+                <label className="block text-sm font-semibold mb-1">店舗名</label>
+                <input
+                  type="text"
+                  value={basicForm.name}
+                  onChange={(e) => setBasicForm({ ...basicForm, name: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-semibold mb-1">営業時間</label>
+                  <input
+                    type="text"
+                    value={basicForm.business_hours}
+                    onChange={(e) =>
+                      setBasicForm({ ...basicForm, business_hours: e.target.value })
+                    }
+                    placeholder="例：11:00〜22:00"
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold mb-1">定休日</label>
+                  <input
+                    type="text"
+                    value={basicForm.closed_days}
+                    onChange={(e) =>
+                      setBasicForm({ ...basicForm, closed_days: e.target.value })
+                    }
+                    placeholder="例：水曜日"
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold mb-1">住所</label>
+                <input
+                  type="text"
+                  value={basicForm.address}
+                  onChange={(e) => setBasicForm({ ...basicForm, address: e.target.value })}
+                  className="w-full rounded-lg border px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-semibold mb-1">アクセス</label>
+                  <input
+                    type="text"
+                    value={basicForm.access_info}
+                    onChange={(e) =>
+                      setBasicForm({ ...basicForm, access_info: e.target.value })
+                    }
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold mb-1">電話番号</label>
+                  <input
+                    type="text"
+                    value={basicForm.phone}
+                    onChange={(e) => setBasicForm({ ...basicForm, phone: e.target.value })}
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <label className="block text-sm font-semibold">店舗写真投稿</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingPhoto}
+                  onChange={(e) => void handlePhotoUpload(e)}
+                  className="text-xs text-slate-700"
+                />
+                <input
+                  type="text"
+                  value={basicForm.photo_url}
+                  onChange={(e) =>
+                    setBasicForm({ ...basicForm, photo_url: e.target.value })
+                  }
+                  placeholder="画像URL（アップロードすると自動入力）"
+                  className="w-full rounded-lg border bg-white px-3 py-2 text-xs"
+                />
+                {basicForm.photo_url && (
+                  <img
+                    src={basicForm.photo_url}
+                    alt="店舗写真プレビュー"
+                    className="mt-2 h-40 w-full rounded-lg object-cover border"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* 推し店主ストーリー投稿 */}
+            <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-lg text-slate-900">推し店主ストーリー投稿</h2>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.is_published}
+                    onChange={(e) => setForm({ ...form, is_published: e.target.checked })}
+                  />
+                  公開する
+                </label>
+              </div>
+              <input
+                type="text"
+                value={form.owner_nickname}
+                onChange={(e) => setForm({ ...form, owner_nickname: e.target.value })}
+                placeholder="店主のニックネーム"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={form.obsessive_detail}
+                onChange={(e) => setForm({ ...form, obsessive_detail: e.target.value })}
+                placeholder="① 細かすぎるこだわり"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={form.hobby}
+                onChange={(e) => setForm({ ...form, hobby: e.target.value })}
+                placeholder="② 趣味・プライベート"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={form.founding_episode}
+                onChange={(e) => setForm({ ...form, founding_episode: e.target.value })}
+                placeholder="③ 創業エピソード"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={form.failure_story}
+                onChange={(e) => setForm({ ...form, failure_story: e.target.value })}
+                placeholder="④ 笑える失敗談・裏話"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                value={form.unlucky_menu_comment}
+                onChange={(e) => setForm({ ...form, unlucky_menu_comment: e.target.value })}
+                placeholder="おまけ：不遇の逸品への嘆き"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+            </div>
+
+            {/* メニュー攻略 */}
+            <div className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+              <h2 className="font-bold text-lg text-slate-900">メニュー攻略＆常連の裏ワザ</h2>
+              <input
+                type="text"
+                value={menuGuide.must_try_menu}
+                onChange={(e) => setMenuGuide({ ...menuGuide, must_try_menu: e.target.value })}
+                placeholder="🥇 まずはコレ！（定番No.1）"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                value={menuGuide.hidden_ace_menu}
+                onChange={(e) => setMenuGuide({ ...menuGuide, hidden_ace_menu: e.target.value })}
+                placeholder="💎 隠れエース"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                value={menuGuide.cospa_menu}
+                onChange={(e) => setMenuGuide({ ...menuGuide, cospa_menu: e.target.value })}
+                placeholder="💰 神コスパ"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                value={menuGuide.unlucky_menu}
+                onChange={(e) => setMenuGuide({ ...menuGuide, unlucky_menu: e.target.value })}
+                placeholder="😢 不遇の逸品"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+              <textarea
+                rows={2}
+                value={menuGuide.regular_tip}
+                onChange={(e) => setMenuGuide({ ...menuGuide, regular_tip: e.target.value })}
+                placeholder="💡 常連の裏ワザ"
+                className="w-full rounded-lg border px-3 py-2 text-sm"
+              />
+            </div>
+
+            {message && (
+              <p className="rounded-lg bg-slate-100 p-3 text-sm font-medium text-slate-800">
+                {message}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full rounded-lg bg-[#244B3E] py-3 text-sm font-bold text-white hover:bg-[#1C3A30] disabled:opacity-50"
+            >
+              {saving ? '保存中...' : '店舗基本情報・写真・ストーリーを保存する'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ==================== タブ2：分析データ ==================== */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          {/* 1. アンケート調査サマリー */}
+          <section className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">累計回答数</p>
+              <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
+                {analytics.totalVotes}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">入店経験あり</p>
+              <p className="mt-1 text-2xl font-black text-emerald-800 tabular-nums">
+                {analytics.visitedCount}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">未入店</p>
+              <p className="mt-1 text-2xl font-black text-amber-700 tabular-nums">
+                {analytics.unvisitedCount}
+              </p>
+            </div>
+          </section>
+
+          {/* 2. 入らない理由・気になること集計 */}
+          <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+            <h2 className="font-bold text-sm text-slate-900">
+              アンケート調査記録：バリア別集計
+            </h2>
+            <div className="space-y-2.5">
+              {Object.entries(BARRIER_LABELS).map(([key, label]) => {
+                const count = analytics.barrierCounts[key] ?? 0;
+                const pct =
+                  analytics.totalVotes > 0
+                    ? Math.round((count / analytics.totalVotes) * 100)
+                    : 0;
+                return (
+                  <div key={key} className="space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="font-medium text-slate-800">{label}</span>
+                      <span className="font-bold text-[#244B3E] tabular-nums">
+                        {count}件（{pct}%）
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-[#244B3E]"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 3. 6段階サイクル累積データ（STEP 1〜6） */}
+          <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900">
+                6段階サイクル累積データ（STEP 1〜6）
+              </h2>
+              <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E] tabular-nums">
+                累積 {barrierDetails.length} 件
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {[1, 2, 3, 4, 5, 6].map((stNum) => {
+                const st = analytics.stageStats[stNum];
+                const topCodes = Object.entries(st.codes)
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 3);
+
+                return (
+                  <div key={stNum} className="rounded-lg border bg-slate-50 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-900">
+                        {STAGE_LABELS[stNum]}
+                      </span>
+                      <span className="rounded bg-white px-2 py-0.5 font-bold text-emerald-900 border tabular-nums">
+                        {st.count}回
+                      </span>
+                    </div>
+                    {topCodes.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {topCodes.map(([code, cnt]) => (
+                          <span
+                            key={code}
+                            className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] text-slate-700"
+                          >
+                            {code}：{cnt}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">まだデータがありません</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 4. 好きなメニュー投票ランキング */}
+          <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+            <h2 className="font-bold text-sm text-slate-900">
+              好きなメニュー投票ランキング
+            </h2>
+            {analytics.rankedMenus.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                「店舗情報」タブでメニューを登録すると集計されます。
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {analytics.rankedMenus.map((m, idx) => (
+                  <li
+                    key={m.id}
+                    className="flex items-center justify-between rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <span className="font-bold text-slate-900">
+                      {idx + 1}位：{m.menu_type === 'food' ? '🍽️' : '🥤'} {m.name}
+                    </span>
+                    <span className="rounded-full bg-emerald-900 px-2.5 py-0.5 font-bold text-white tabular-nums">
+                      ♥ {m.votes}票
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function OwnerDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="py-12 text-center text-sm text-slate-500">読み込み中...</p>
+      }
+    >
+      <OwnerDashboardContent />
+    </Suspense>
   );
 }
