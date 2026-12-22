@@ -25,6 +25,16 @@ type MenuItemRow = {
   sort_order: number;
 };
 
+type CouponItemRow = {
+  id: string;
+  shop_id: string;
+  title: string;
+  benefit_detail: string;
+  condition_text: string | null;
+  expires_label: string | null;
+  is_active: boolean;
+};
+
 type StoryForm = {
   owner_nickname: string;
   obsessive_detail: string;
@@ -108,6 +118,14 @@ function OwnerDashboardContent() {
   const [newMenuDesc, setNewMenuDesc] = useState('');
   const [addingMenu, setAddingMenu] = useState(false);
 
+  // クーポン管理用
+  const [coupons, setCoupons] = useState<CouponItemRow[]>([]);
+  const [newCouponTitle, setNewCouponTitle] = useState('');
+  const [newCouponBenefit, setNewCouponBenefit] = useState('');
+  const [newCouponCondition, setNewCouponCondition] = useState('');
+  const [newCouponExpires, setNewCouponExpires] = useState('');
+  const [addingCoupon, setAddingCoupon] = useState(false);
+
   const [form, setForm] = useState<StoryForm>({
     owner_nickname: '',
     obsessive_detail: '',
@@ -145,6 +163,7 @@ function OwnerDashboardContent() {
     const [
       { data: shopRow },
       { data: menuRows },
+      { data: couponRows },
       { data: storyData },
       { data: menuGuideData },
       { data: voteRows },
@@ -158,6 +177,11 @@ function OwnerDashboardContent() {
         .eq('shop_id', targetId)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: true }),
+      supabase
+        .from('shop_coupons')
+        .select('*')
+        .eq('shop_id', targetId)
+        .order('created_at', { ascending: false }),
       supabase
         .from('store_owner_stories')
         .select('*')
@@ -197,6 +221,7 @@ function OwnerDashboardContent() {
     }
 
     setMenuItems((menuRows ?? []) as MenuItemRow[]);
+    setCoupons((couponRows ?? []) as CouponItemRow[]);
 
     if (storyData) {
       setForm({
@@ -359,6 +384,61 @@ function OwnerDashboardContent() {
     }
     setMenuItems((prev) => prev.filter((item) => item.id !== itemId));
     setMessage('メニューを削除しました。');
+  };
+
+  const handleAddCoupon = async () => {
+    if (!shopId || !newCouponTitle.trim() || !newCouponBenefit.trim()) {
+      setMessage('クーポン名と特典内容を入力してください。');
+      return;
+    }
+
+    setAddingCoupon(true);
+    setMessage(null);
+
+    try {
+      const { data, error } = await supabase
+        .from('shop_coupons')
+        .insert({
+          shop_id: shopId,
+          title: newCouponTitle.trim(),
+          benefit_detail: newCouponBenefit.trim(),
+          condition_text: newCouponCondition.trim() || null,
+          expires_label: newCouponExpires.trim() || null,
+          is_active: true,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        setMessage(`クーポン追加エラー: ${error.message}`);
+        return;
+      }
+
+      if (data) {
+        setCoupons((prev) => [data as CouponItemRow, ...prev]);
+      }
+      setNewCouponTitle('');
+      setNewCouponBenefit('');
+      setNewCouponCondition('');
+      setNewCouponExpires('');
+      setMessage('クーポンを追加しました！クーポン一覧ページに反映されます。');
+    } finally {
+      setAddingCoupon(false);
+    }
+  };
+
+  const handleToggleCouponActive = async (coupon: CouponItemRow) => {
+    const nextActive = !coupon.is_active;
+    const { error } = await supabase
+      .from('shop_coupons')
+      .update({ is_active: nextActive })
+      .eq('id', coupon.id);
+
+    if (!error) {
+      setCoupons((prev) =>
+        prev.map((c) => (c.id === coupon.id ? { ...c, is_active: nextActive } : c))
+      );
+    }
   };
 
   const handleSaveAll = async (e: React.FormEvent) => {
@@ -647,6 +727,85 @@ function OwnerDashboardContent() {
                 )}
               </div>
             </div>
+          </section>
+
+          {/* 店舗クーポン作成・公開切替 */}
+          <section className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
+            <h2 className="font-bold text-lg text-slate-900">店舗クーポン発行</h2>
+
+            <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={newCouponTitle}
+                  onChange={(e) => setNewCouponTitle(e.target.value)}
+                  placeholder="クーポン名（例：初回ご来店特典）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="text"
+                  value={newCouponBenefit}
+                  onChange={(e) => setNewCouponBenefit(e.target.value)}
+                  placeholder="特典内容（例：ドリンク1杯無料）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={newCouponCondition}
+                  onChange={(e) => setNewCouponCondition(e.target.value)}
+                  placeholder="利用条件（例：1,000円以上のご利用時）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="text"
+                  value={newCouponExpires}
+                  onChange={(e) => setNewCouponExpires(e.target.value)}
+                  placeholder="期限目安（例：今月末まで）"
+                  className="rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={addingCoupon}
+                onClick={() => void handleAddCoupon()}
+                className="w-full rounded-lg bg-[#244B3E] py-2 text-xs font-bold text-white hover:bg-[#1C3A30] disabled:opacity-50"
+              >
+                {addingCoupon ? '発行中...' : '+ クーポンを発行する'}
+              </button>
+            </div>
+
+            {coupons.length > 0 && (
+              <ul className="space-y-2">
+                {coupons.map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-slate-900">
+                        {c.title} — <span className="text-[#B86B43]">{c.benefit_detail}</span>
+                      </p>
+                      {c.expires_label && (
+                        <p className="text-[11px] text-slate-500">{c.expires_label}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleCouponActive(c)}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        c.is_active
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {c.is_active ? '公開中' : '停止中'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <form onSubmit={handleSaveAll} className="space-y-6">
