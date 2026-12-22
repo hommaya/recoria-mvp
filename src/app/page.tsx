@@ -662,7 +662,7 @@ export default function VoteAndQuizPage() {
     );
   }
 
-  const passportHref = `/passport/${currentShop.slug || currentShop.id}`;
+  const searchStoryHref = `/search?shopId=${currentShop.id}`;
   const totalVotes = Math.max(currentStats?.total_votes ?? 0, 1);
   const barrierRows = [
     { label: "中が見えない", count: currentStats?.barrier_interior_count ?? 0 },
@@ -689,7 +689,7 @@ export default function VoteAndQuizPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-lg bg-[#F7F5F0] pb-24 text-[#2B2B28]">
-      {/* サブバー（進捗とSHOP TOURリンク） */}
+      {/* サブバー（進捗と店舗検索リンク） */}
       <div className="flex items-center justify-between px-4 pt-4">
         <span className="text-xs font-medium text-[#6B6A64]">
           {currentShop.area} ｜ {currentShop.category}
@@ -699,10 +699,10 @@ export default function VoteAndQuizPage() {
             {currentIndex + 1} / {shops.length}
           </span>
           <Link
-            href="/tours"
+            href="/search"
             className="rounded-md border border-[#C9D6CE] bg-[#EDF2EF] px-3 py-1 font-medium text-[#244B3E] transition-colors hover:bg-[#E2EBE5]"
           >
-            SHOP TOUR
+            店舗検索
           </Link>
         </div>
       </div>
@@ -749,7 +749,7 @@ export default function VoteAndQuizPage() {
             )}
           </div>
 
-          {/* 回答後：グラデーション正解リビール＆豆知識（滞在・スクロール計測対象） */}
+          {/* 回答後：グラデーション正解リビール＆豆知識＆店長ストーリー導線 */}
           {isRevealed ? (
             <div
               ref={triviaBoxRef}
@@ -766,28 +766,28 @@ export default function VoteAndQuizPage() {
                   {currentShop.quiz_trivia}
                 </p>
               )}
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <Link
-                  href={passportHref}
-                  onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
-                  className="rounded-md bg-white/20 px-2 py-1.5 text-center text-[11px] font-bold text-white transition-colors hover:bg-white/30"
-                >
-                  お店を見る
-                </Link>
-                <Link
-                  href="/coupons"
-                  onClick={() => void handleTriviaLinkClick("trivia_click_coupon")}
-                  className="rounded-md bg-white/20 px-2 py-1.5 text-center text-[11px] font-bold text-white transition-colors hover:bg-white/30"
-                >
-                  クーポン
-                </Link>
-                <Link
-                  href="/consult"
-                  onClick={() => void handleTriviaLinkClick("trivia_click_consult")}
-                  className="rounded-md bg-white px-2 py-1.5 text-center text-[11px] font-bold text-[#244B3E] transition-colors hover:bg-[#F7F5F0]"
-                >
-                  相談・比較
-                </Link>
+
+              {/* クイズ回答後 → 該当店舗の店長ストーリー（/search?shopId=...）へ直結 */}
+              <div className="mt-3 rounded-lg bg-white/15 p-3">
+                <p className="text-[11px] font-bold text-amber-200">
+                  このお店の「細かすぎるこだわり・趣味・失敗談」も公開中！
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Link
+                    href={searchStoryHref}
+                    onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
+                    className="rounded-md bg-white px-3 py-2 text-center text-xs font-extrabold text-[#244B3E] transition-colors hover:bg-[#F7F5F0]"
+                  >
+                    店長ストーリーを見る →
+                  </Link>
+                  <Link
+                    href="/coupons"
+                    onClick={() => void handleTriviaLinkClick("trivia_click_coupon")}
+                    className="rounded-md bg-white/20 px-3 py-2 text-center text-xs font-bold text-white transition-colors hover:bg-white/30"
+                  >
+                    クーポンを見る
+                  </Link>
+                </div>
               </div>
             </div>
           ) : (
@@ -1181,11 +1181,11 @@ export default function VoteAndQuizPage() {
                 次の店舗へ進む →
               </button>
               <Link
-                href={passportHref}
+                href={searchStoryHref}
                 onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
                 className="flex-1 rounded-lg border border-[#244B3E] bg-white py-3 text-center text-xs font-bold text-[#244B3E] transition-colors hover:bg-[#EDF2EF]"
               >
-                見るだけパスポート
+                店長ストーリーを見る
               </Link>
             </div>
           </section>
