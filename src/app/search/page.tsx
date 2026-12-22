@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 
 type OwnerStory = {
@@ -18,23 +19,27 @@ type ShopWithStory = {
   name: string;
   area?: string | null;
   genre?: string | null;
+  category?: string | null;
   address?: string | null;
   story: OwnerStory | null;
 };
 
-export default function ShopSearchPage() {
+function ShopSearchContent() {
+  const searchParams = useSearchParams();
+  const focusShopId = searchParams.get('shopId');
+
   const [shops, setShops] = useState<ShopWithStory[]>([]);
   const [loading, setLoading] = useState(true);
   const [areaFilter, setAreaFilter] = useState<string>('すべて');
   const [keyword, setKeyword] = useState<string>('');
-  const [openShopId, setOpenShopId] = useState<string | null>(null);
+  const [openShopId, setOpenShopId] = useState<string | null>(focusShopId);
 
   useEffect(() => {
     const loadShopsAndStories = async () => {
       setLoading(true);
 
       const [{ data: shopData }, { data: storyData }] = await Promise.all([
-        supabase.from('shops').select('id, name, area, genre, address'),
+        supabase.from('shops').select('*'),
         supabase
           .from('store_owner_stories')
           .select('*')
@@ -59,16 +64,27 @@ export default function ShopSearchPage() {
         name: s.name,
         area: s.area ?? null,
         genre: s.genre ?? null,
+        category: s.category ?? null,
         address: s.address ?? null,
         story: storyMap.get(s.id) ?? null,
       }));
+
+      // クイズから ?shopId=... で遷移してきた店舗を一覧の先頭に配置し、ストーリーを開く
+      if (focusShopId) {
+        merged.sort((a, b) => {
+          if (a.id === focusShopId) return -1;
+          if (b.id === focusShopId) return 1;
+          return 0;
+        });
+        setOpenShopId(focusShopId);
+      }
 
       setShops(merged);
       setLoading(false);
     };
 
-    loadShopsAndStories();
-  }, []);
+    void loadShopsAndStories();
+  }, [focusShopId]);
 
   const filteredShops = useMemo(() => {
     return shops.filter((shop) => {
@@ -77,15 +93,17 @@ export default function ShopSearchPage() {
       const q = keyword.trim().toLowerCase();
       if (!q) return matchArea;
 
+      const genreOrCategory = shop.genre || shop.category || '';
       const textTarget = [
         shop.name,
         shop.area,
-        shop.genre,
+        genreOrCategory,
         shop.story?.owner_nickname,
         shop.story?.obsessive_detail,
         shop.story?.hobby,
         shop.story?.founding_episode,
         shop.story?.failure_story,
+        shop.story?.unlucky_menu_comment,
       ]
         .filter(Boolean)
         .join(' ')
@@ -96,7 +114,7 @@ export default function ShopSearchPage() {
   }, [shops, areaFilter, keyword]);
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 pb-24">
       <header className="space-y-2 border-b pb-4">
         <p className="text-xs font-bold tracking-wider text-emerald-800">
           SHOP SEARCH
@@ -153,30 +171,42 @@ export default function ShopSearchPage() {
                 (st.obsessive_detail ||
                   st.hobby ||
                   st.founding_episode ||
-                  st.failure_story)
+                  st.failure_story ||
+                  st.unlucky_menu_comment)
             );
             const isOpen = openShopId === shop.id;
+            const isFromQuiz = focusShopId === shop.id;
+            const genreLabel = shop.genre || shop.category || '飲食店';
 
             return (
               <article
                 key={shop.id}
-                className="overflow-hidden rounded-xl border bg-white shadow-sm"
+                className={`overflow-hidden rounded-xl border bg-white shadow-sm ${
+                  isFromQuiz ? 'ring-2 ring-emerald-800/50' : ''
+                }`}
               >
                 <div className="p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-medium text-slate-500">
-                        {shop.area || 'エリア未設定'} ｜ {shop.genre || '飲食店'}
+                        {shop.area || 'エリア未設定'} ｜ {genreLabel}
                       </p>
                       <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
                         {shop.name}
                       </h2>
                     </div>
-                    {hasStory && (
-                      <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                        店長ストーリーあり
-                      </span>
-                    )}
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {isFromQuiz && (
+                        <span className="rounded-full bg-emerald-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                          クイズの対象店舗
+                        </span>
+                      )}
+                      {hasStory && (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                          店長ストーリーあり
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {shop.address && (
@@ -252,5 +282,17 @@ export default function ShopSearchPage() {
         </div>
       )}
     </main>
+  );
+}
+
+export default function ShopSearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="py-12 text-center text-sm text-slate-500">読み込み中...</p>
+      }
+    >
+      <ShopSearchContent />
+    </Suspense>
   );
 }
