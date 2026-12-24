@@ -319,13 +319,17 @@ function OwnerDashboardContent() {
 
       if (shopList && shopList.length > 0) {
         setShops(shopList as ShopOption[]);
-        const firstId = shopList[0].id;
-        setShopId(firstId);
-        await loadShopDetails(firstId);
+        const paramShopId = searchParams.get('shopId');
+        const matched = paramShopId
+          ? shopList.find((s) => s.id === paramShopId)
+          : null;
+        const targetId = matched ? matched.id : shopList[0].id;
+        setShopId(targetId);
+        await loadShopDetails(targetId);
       }
     };
     void init();
-  }, []);
+  }, [searchParams]);
 
   const handleSelectShop = async (nextId: string) => {
     setShopId(nextId);
@@ -622,19 +626,27 @@ function OwnerDashboardContent() {
     <div className="mx-auto max-w-2xl space-y-6 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-slate-900">店舗オーナー管理画面</h1>
-        {shops.length > 0 && (
-          <select
-            value={shopId}
-            onChange={(e) => void handleSelectShop(e.target.value)}
-            className="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/owner/new"
+            className="rounded-lg bg-[#244B3E] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1C3A30]"
           >
-            {shops.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}（{s.city || s.area || '葛南エリア'}）
-              </option>
-            ))}
-          </select>
-        )}
+            ＋ 新規店舗を追加
+          </Link>
+          {shops.length > 0 && (
+            <select
+              value={shopId}
+              onChange={(e) => void handleSelectShop(e.target.value)}
+              className="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
+            >
+              {shops.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}（{s.city || s.area || '葛南エリア'}）
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {/* 3ページ切り替えナビ */}
