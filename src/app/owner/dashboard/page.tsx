@@ -4,9 +4,18 @@ import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import {
+  PHASE1_REGION_GROUPS,
+  getCitiesByRegion,
+  getStationsByCity,
+} from '@/lib/areas';
 
 type BasicShopForm = {
   name: string;
+  prefecture: string;
+  region_group: string;
+  city: string;
+  station: string;
   business_hours: string;
   closed_days: string;
   address: string;
@@ -57,6 +66,7 @@ type ShopOption = {
   id: string;
   name: string;
   area?: string | null;
+  city?: string | null;
   category?: string | null;
 };
 
@@ -101,9 +111,12 @@ function OwnerDashboardContent() {
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [shopId, setShopId] = useState<string>('');
 
-  // 店舗情報タブ用
   const [basicForm, setBasicForm] = useState<BasicShopForm>({
     name: '',
+    prefecture: '千葉県',
+    region_group: 'katsunan',
+    city: '八千代市',
+    station: '',
     business_hours: '',
     closed_days: '',
     address: '',
@@ -118,7 +131,6 @@ function OwnerDashboardContent() {
   const [newMenuDesc, setNewMenuDesc] = useState('');
   const [addingMenu, setAddingMenu] = useState(false);
 
-  // クーポン管理用
   const [coupons, setCoupons] = useState<CouponItemRow[]>([]);
   const [newCouponTitle, setNewCouponTitle] = useState('');
   const [newCouponBenefit, setNewCouponBenefit] = useState('');
@@ -144,7 +156,6 @@ function OwnerDashboardContent() {
     regular_tip: '',
   });
 
-  // 分析データタブ用
   const [votes, setVotes] = useState<VoteRow[]>([]);
   const [barrierDetails, setBarrierDetails] = useState<BarrierDetailRow[]>([]);
   const [menuVoteCounts, setMenuVoteCounts] = useState<Record<string, number>>({});
@@ -156,6 +167,16 @@ function OwnerDashboardContent() {
   useEffect(() => {
     setActiveTab(searchParams.get('tab') === 'analytics' ? 'analytics' : 'info');
   }, [searchParams]);
+
+  const availableCities = useMemo(
+    () => getCitiesByRegion(basicForm.region_group),
+    [basicForm.region_group]
+  );
+
+  const availableStations = useMemo(
+    () => getStationsByCity(basicForm.city, basicForm.region_group),
+    [basicForm.city, basicForm.region_group]
+  );
 
   const loadShopDetails = async (targetId: string) => {
     if (!targetId) return;
@@ -209,8 +230,24 @@ function OwnerDashboardContent() {
     ]);
 
     if (shopRow) {
+      const matchedCity =
+        shopRow.city ||
+        (typeof shopRow.area === 'string' && shopRow.area.includes('船橋')
+          ? '船橋市'
+          : typeof shopRow.area === 'string' && shopRow.area.includes('市川')
+            ? '市川市'
+            : typeof shopRow.area === 'string' && shopRow.area.includes('習志野')
+              ? '習志野市'
+              : typeof shopRow.area === 'string' && shopRow.area.includes('浦安')
+                ? '浦安市'
+                : '八千代市');
+
       setBasicForm({
         name: shopRow.name ?? '',
+        prefecture: shopRow.prefecture ?? '千葉県',
+        region_group: shopRow.region_group ?? 'katsunan',
+        city: matchedCity,
+        station: shopRow.station ?? '',
         business_hours: shopRow.business_hours ?? '',
         closed_days: shopRow.closed_days ?? '',
         address: shopRow.address ?? '',
@@ -277,7 +314,7 @@ function OwnerDashboardContent() {
     const init = async () => {
       const { data: shopList } = await supabase
         .from('shops')
-        .select('id, name, area, category')
+        .select('id, name, area, city, category')
         .order('created_at', { ascending: true });
 
       if (shopList && shopList.length > 0) {
@@ -294,6 +331,15 @@ function OwnerDashboardContent() {
     setShopId(nextId);
     setMessage(null);
     await loadShopDetails(nextId);
+  };
+
+  const handleCityChange = (nextCity: string) => {
+    const nextStations = getStationsByCity(nextCity, basicForm.region_group);
+    setBasicForm((prev) => ({
+      ...prev,
+      city: nextCity,
+      station: nextStations.includes(prev.station) ? prev.station : '',
+    }));
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -448,6 +494,7 @@ function OwnerDashboardContent() {
     setMessage(null);
 
     const now = new Date().toISOString();
+    const areaDisplay = [basicForm.city, basicForm.station].filter(Boolean).join(' / ');
 
     const [{ error: shopErr }, { error: storyErr }, { error: menuGuideErr }] =
       await Promise.all([
@@ -455,6 +502,11 @@ function OwnerDashboardContent() {
           .from('shops')
           .update({
             name: basicForm.name.trim() || '名称未設定店舗',
+            prefecture: basicForm.prefecture || '千葉県',
+            region_group: basicForm.region_group || 'katsunan',
+            city: basicForm.city || null,
+            station: basicForm.station || null,
+            area: areaDisplay || basicForm.city || null,
             business_hours: basicForm.business_hours.trim() || null,
             closed_days: basicForm.closed_days.trim() || null,
             address: basicForm.address.trim() || null,
@@ -490,14 +542,20 @@ function OwnerDashboardContent() {
     } else {
       setShops((prev) =>
         prev.map((s) =>
-          s.id === shopId ? { ...s, name: basicForm.name.trim() || s.name } : s
+          s.id === shopId
+            ? {
+                ...s,
+                name: basicForm.name.trim() || s.name,
+                city: basicForm.city,
+                area: areaDisplay || s.area,
+              }
+            : s
         )
       );
-      setMessage('店舗の基本情報・写真・ストーリーを保存しました！');
+      setMessage('店舗の基本情報・葛南エリア/駅・写真・ストーリーを保存しました！');
     }
   };
 
-  // 分析データの集計
   const analytics = useMemo(() => {
     const totalVotes = votes.length;
     const visitedCount = votes.filter((v) => v.awareness_status === 'visited').length;
@@ -572,7 +630,7 @@ function OwnerDashboardContent() {
           >
             {shops.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}（{s.area || 'エリア未設定'}）
+                {s.name}（{s.city || s.area || '葛南エリア'}）
               </option>
             ))}
           </select>
@@ -611,10 +669,9 @@ function OwnerDashboardContent() {
         </Link>
       </nav>
 
-      {/* ==================== タブ1：店舗情報 ==================== */}
       {activeTab === 'info' && (
         <div className="space-y-6">
-          {/* メニュー一覧（料理・ドリンク）の追加・削除 */}
+          {/* メニュー一覧（料理・ドリンク） */}
           <section className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
             <h2 className="font-bold text-lg text-slate-900">
               メニュー一覧登録（料理・ドリンク）
@@ -729,7 +786,7 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 店舗クーポン作成・公開切替 */}
+          {/* 店舗クーポン発行 */}
           <section className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
             <h2 className="font-bold text-lg text-slate-900">店舗クーポン発行</h2>
 
@@ -809,9 +866,14 @@ function OwnerDashboardContent() {
           </section>
 
           <form onSubmit={handleSaveAll} className="space-y-6">
-            {/* 基本情報＆写真投稿 */}
+            {/* 基本情報・エリア＆駅・写真投稿 */}
             <div className="rounded-xl border bg-white p-4 space-y-4 shadow-sm">
-              <h2 className="font-bold text-lg text-slate-900">店舗基本情報＆写真投稿</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-lg text-slate-900">店舗基本情報＆写真投稿</h2>
+                <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E]">
+                  初期：千葉県 葛南エリア
+                </span>
+              </div>
 
               <div>
                 <label className="block text-sm font-semibold mb-1">店舗名</label>
@@ -821,6 +883,68 @@ function OwnerDashboardContent() {
                   onChange={(e) => setBasicForm({ ...basicForm, name: e.target.value })}
                   className="w-full rounded-lg border px-3 py-2 text-sm"
                 />
+              </div>
+
+              {/* エリア・市区・最寄り駅（連動） */}
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    エリア区分
+                  </label>
+                  <select
+                    value={basicForm.region_group}
+                    onChange={(e) =>
+                      setBasicForm((prev) => ({
+                        ...prev,
+                        region_group: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs font-bold text-slate-800"
+                  >
+                    {PHASE1_REGION_GROUPS.map((rg) => (
+                      <option key={rg.id} value={rg.id}>
+                        {rg.prefecture}・葛南
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    市区を選択
+                  </label>
+                  <select
+                    value={basicForm.city}
+                    onChange={(e) => handleCityChange(e.target.value)}
+                    className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs font-bold text-slate-800"
+                  >
+                    {availableCities.map((c) => (
+                      <option key={c.city} value={c.city}>
+                        {c.city}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    最寄り駅を選択
+                  </label>
+                  <select
+                    value={basicForm.station}
+                    onChange={(e) =>
+                      setBasicForm((prev) => ({ ...prev, station: e.target.value }))
+                    }
+                    className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs font-bold text-slate-800"
+                  >
+                    <option value="">駅を選択（任意）</option>
+                    {availableStations.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1025,10 +1149,8 @@ function OwnerDashboardContent() {
         </div>
       )}
 
-      {/* ==================== タブ2：分析データ ==================== */}
       {activeTab === 'analytics' && (
         <div className="space-y-6">
-          {/* 1. アンケート調査サマリー */}
           <section className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
               <p className="text-[11px] font-bold text-slate-500">累計回答数</p>
@@ -1050,7 +1172,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 2. 入らない理由・気になること集計 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
               アンケート調査記録：バリア別集計
@@ -1082,7 +1203,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 3. 6段階サイクル累積データ（STEP 1〜6） */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -1130,7 +1250,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 4. 好きなメニュー投票ランキング */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
               好きなメニュー投票ランキング
