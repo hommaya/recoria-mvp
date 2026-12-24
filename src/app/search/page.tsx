@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { getCitiesByRegion, getStationsByCity } from '@/lib/areas';
 
 type OwnerStory = {
   owner_nickname: string | null;
@@ -35,6 +36,10 @@ type MenuItemWithVotes = {
 type ShopWithDetails = {
   id: string;
   name: string;
+  prefecture?: string | null;
+  region_group?: string | null;
+  city?: string | null;
+  station?: string | null;
   area?: string | null;
   genre?: string | null;
   category?: string | null;
@@ -70,11 +75,19 @@ function ShopSearchContent() {
 
   const [shops, setShops] = useState<ShopWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
-  const [areaFilter, setAreaFilter] = useState<string>('すべて');
+  const [regionFilter] = useState<string>('katsunan');
+  const [cityFilter, setCityFilter] = useState<string>('すべて');
+  const [stationFilter, setStationFilter] = useState<string>('すべて');
   const [keyword, setKeyword] = useState<string>('');
   const [openShopId, setOpenShopId] = useState<string | null>(focusShopId);
   const [votedMenuIds, setVotedMenuIds] = useState<Record<string, boolean>>({});
   const [votingMenuId, setVotingMenuId] = useState<string | null>(null);
+
+  const cityOptions = useMemo(() => getCitiesByRegion(regionFilter), [regionFilter]);
+  const stationOptions = useMemo(() => {
+    if (cityFilter === 'すべて') return [];
+    return getStationsByCity(cityFilter, regionFilter);
+  }, [cityFilter, regionFilter]);
 
   useEffect(() => {
     const loadShopsAndDetails = async () => {
@@ -154,22 +167,42 @@ function ShopSearchContent() {
         itemsByShopId.set(mi.shop_id, list);
       });
 
-      const merged: ShopWithDetails[] = (shopData ?? []).map((s: any) => ({
-        id: s.id,
-        name: s.name,
-        area: s.area ?? null,
-        genre: s.genre ?? null,
-        category: s.category ?? null,
-        address: s.address ?? null,
-        business_hours: s.business_hours ?? null,
-        closed_days: s.closed_days ?? null,
-        access_info: s.access_info ?? null,
-        phone: s.phone ?? null,
-        photo_url: s.photo_url ?? s.exterior_image_url ?? null,
-        story: storyMap.get(s.id) ?? null,
-        menuGuide: menuGuideMap.get(s.id) ?? null,
-        menuItems: itemsByShopId.get(s.id) ?? [],
-      }));
+      const merged: ShopWithDetails[] = (shopData ?? []).map((s: any) => {
+        const inferredCity =
+          s.city ||
+          (typeof s.area === 'string' && s.area.includes('船橋')
+            ? '船橋市'
+            : typeof s.area === 'string' && s.area.includes('市川')
+              ? '市川市'
+              : typeof s.area === 'string' && s.area.includes('習志野')
+                ? '習志野市'
+                : typeof s.area === 'string' && s.area.includes('浦安')
+                  ? '浦安市'
+                  : typeof s.area === 'string' && s.area.includes('八千代')
+                    ? '八千代市'
+                    : null);
+
+        return {
+          id: s.id,
+          name: s.name,
+          prefecture: s.prefecture ?? '千葉県',
+          region_group: s.region_group ?? 'katsunan',
+          city: inferredCity,
+          station: s.station ?? null,
+          area: s.area ?? null,
+          genre: s.genre ?? null,
+          category: s.category ?? null,
+          address: s.address ?? null,
+          business_hours: s.business_hours ?? null,
+          closed_days: s.closed_days ?? null,
+          access_info: s.access_info ?? null,
+          phone: s.phone ?? null,
+          photo_url: s.photo_url ?? s.exterior_image_url ?? null,
+          story: storyMap.get(s.id) ?? null,
+          menuGuide: menuGuideMap.get(s.id) ?? null,
+          menuItems: itemsByShopId.get(s.id) ?? [],
+        };
+      });
 
       if (focusShopId) {
         merged.sort((a, b) => {
@@ -222,15 +255,25 @@ function ShopSearchContent() {
 
   const filteredShops = useMemo(() => {
     return shops.filter((shop) => {
-      const matchArea =
-        areaFilter === 'すべて' || (shop.area ?? '').includes(areaFilter);
+      const matchCity =
+        cityFilter === 'すべて' ||
+        shop.city === cityFilter ||
+        (shop.area ?? '').includes(cityFilter);
+
+      const matchStation =
+        stationFilter === 'すべて' ||
+        shop.station === stationFilter ||
+        (shop.access_info ?? '').includes(stationFilter.replace(/駅$/, ''));
+
       const q = keyword.trim().toLowerCase();
-      if (!q) return matchArea;
+      if (!q) return matchCity && matchStation;
 
       const genreOrCategory = shop.genre || shop.category || '';
       const menuNames = shop.menuItems.map((m) => m.name).join(' ');
       const textTarget = [
         shop.name,
+        shop.city,
+        shop.station,
         shop.area,
         shop.address,
         shop.access_info,
@@ -252,25 +295,30 @@ function ShopSearchContent() {
         .join(' ')
         .toLowerCase();
 
-      return matchArea && textTarget.includes(q);
+      return matchCity && matchStation && textTarget.includes(q);
     });
-  }, [shops, areaFilter, keyword]);
+  }, [shops, cityFilter, stationFilter, keyword]);
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 pb-24">
       <header className="space-y-2 border-b pb-4">
-        <p className="text-xs font-bold tracking-wider text-emerald-800">
-          SHOP SEARCH
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs font-bold tracking-wider text-emerald-800">
+            SHOP SEARCH
+          </p>
+          <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E]">
+            千葉県・葛南エリア展開中
+          </span>
+        </div>
         <h1 className="text-2xl font-extrabold text-slate-900">
           店舗検索・推し店主ストーリー
         </h1>
         <p className="text-sm text-slate-600">
-          営業時間・住所・アクセス、料理＆ドリンクメニュー（好き投票）、店長のこだわりをチェックできます。
+          葛南エリアの市区・最寄り駅からお店を検索し、基本情報・料理＆ドリンク・店長ストーリーをチェックできます。
         </p>
       </header>
 
-      {/* 検索＆エリア絞り込み */}
+      {/* 検索＆市区→駅絞り込み */}
       <div className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
         <input
           type="text"
@@ -280,22 +328,56 @@ function ShopSearchContent() {
           className="w-full rounded-lg border px-3 py-2 text-sm"
         />
 
-        <div className="flex flex-wrap gap-2">
-          {['すべて', '八千代市', '船橋市'].map((area) => (
-            <button
-              key={area}
-              type="button"
-              onClick={() => setAreaFilter(area)}
-              className={`rounded-full border px-4 py-1.5 text-xs font-bold transition ${
-                areaFilter === area
-                  ? 'border-emerald-900 bg-emerald-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {area}
-            </button>
-          ))}
+        {/* 1. 市区選択（葛南エリア） */}
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-bold text-slate-500">
+            ① 葛南エリアの市区で絞り込む
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {['すべて', ...cityOptions.map((c) => c.city)].map((city) => (
+              <button
+                key={city}
+                type="button"
+                onClick={() => {
+                  setCityFilter(city);
+                  setStationFilter('すべて');
+                }}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+                  cityFilter === city
+                    ? 'border-emerald-900 bg-emerald-900 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {city}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* 2. 駅選択（市区を選んだあとに表示） */}
+        {cityFilter !== 'すべて' && stationOptions.length > 0 && (
+          <div className="space-y-1.5 border-t pt-3">
+            <p className="text-[11px] font-bold text-emerald-900">
+              ② {cityFilter}の最寄り駅で絞り込む
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['すべて', ...stationOptions].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStationFilter(st)}
+                  className={`rounded-lg border px-3 py-1 text-xs font-bold transition ${
+                    stationFilter === st
+                      ? 'border-[#244B3E] bg-[#EDF2EF] text-[#244B3E]'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 店舗一覧 */}
@@ -335,6 +417,12 @@ function ShopSearchContent() {
             const isOpen = openShopId === shop.id;
             const isFromQuiz = focusShopId === shop.id;
             const genreLabel = shop.genre || shop.category || '飲食店';
+            const areaSummary = [
+              shop.city || shop.area,
+              shop.station,
+            ]
+              .filter(Boolean)
+              .join(' ｜ ');
 
             return (
               <article
@@ -357,7 +445,7 @@ function ShopSearchContent() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-medium text-slate-500">
-                        {shop.area || 'エリア未設定'} ｜ {genreLabel}
+                        {areaSummary || '葛南エリア'} ｜ {genreLabel}
                       </p>
                       <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
                         {shop.name}
@@ -382,7 +470,6 @@ function ShopSearchContent() {
                     </div>
                   </div>
 
-                  {/* 店舗基本情報 */}
                   <dl className="grid grid-cols-1 gap-1.5 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-2">
                     {shop.business_hours && (
                       <div>
@@ -428,7 +515,6 @@ function ShopSearchContent() {
                     )}
                   </dl>
 
-                  {/* 詳細展開（料理・ドリンク＋好き投票／メニュー攻略／店長ストーリー） */}
                   {hasAnyDetail ? (
                     <div className="space-y-2.5 pt-1">
                       <button
@@ -443,7 +529,6 @@ function ShopSearchContent() {
 
                       {isOpen && (
                         <div className="space-y-4 pt-2">
-                          {/* 料理＆ドリンクメニュー一覧 ＋ 好きなメニュー投票 */}
                           {hasMenuItems && (
                             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                               <div className="flex items-center justify-between">
@@ -555,7 +640,6 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {/* メニュー攻略＆常連の裏ワザ */}
                           {hasMenuGuide && mg && (
                             <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
                               <p className="text-xs font-extrabold text-emerald-950">
@@ -598,7 +682,6 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {/* 店長のユニーク投稿 */}
                           {hasStory && st && (
                             <div className="space-y-2">
                               {st.obsessive_detail && (
