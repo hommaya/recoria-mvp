@@ -11,6 +11,7 @@ import {
   getUserKey,
   trackQuizEvent,
 } from "@/lib/analytics";
+import QuizPostSurveyFlow from "@/components/QuizPostSurveyFlow";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
 type QuizPhase = "free" | "choice" | "revealed";
@@ -248,6 +249,9 @@ export default function VoteAndQuizPage() {
   const [quizOutcome, setQuizOutcome] = useState<QuizOutcome>(null);
   const [revealStarted, setRevealStarted] = useState(false);
 
+  // 詳細アンケート表示切替（QuizPostSurveyFlowで1タップ完了したらデフォルト非表示で3大導線に集中）
+  const [showDetailedSurvey, setShowDetailedSurvey] = useState(false);
+
   // 6段階ループ進行度（1→2→3→4→5→6→1と循環し、何周目かも管理）
   const [completedCount, setCompletedCount] = useState<number>(0);
   const [currentRound, setCurrentRound] = useState<number>(1);
@@ -455,6 +459,7 @@ export default function VoteAndQuizPage() {
     setQuizOutcome(outcome);
     setQuizPhase("revealed");
     setRevealStarted(false);
+    setShowDetailedSurvey(false);
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -630,6 +635,7 @@ export default function VoteAndQuizPage() {
     setSubmitted(false);
     setRequestSent(false);
     setEarnedTicketNow(false);
+    setShowDetailedSurvey(false);
     setQuizPhase("free");
     setFreeAnswerText("");
     setSelectedQuiz(null);
@@ -646,7 +652,7 @@ export default function VoteAndQuizPage() {
   if (loading) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-center text-sm text-[#6B6A64]">
-        八千代・船橋の店舗データを読み込み中...
+        葛南エリアの店舗データを読み込み中...
       </main>
     );
   }
@@ -662,7 +668,8 @@ export default function VoteAndQuizPage() {
     );
   }
 
-  const searchStoryHref = `/search?shopId=${currentShop.id}`;
+  const searchStoryHref = `/search?shopId=${currentShop.id}&open=story`;
+  const searchMenuHref = `/search?shopId=${currentShop.id}&open=menu`;
   const totalVotes = Math.max(currentStats?.total_votes ?? 0, 1);
   const barrierRows = [
     { label: "中が見えない", count: currentStats?.barrier_interior_count ?? 0 },
@@ -686,6 +693,8 @@ export default function VoteAndQuizPage() {
           : "PICK UP SHOP";
 
   const nextStagePreview = (activeStage % 6) + 1;
+  const isQuizCorrect =
+    quizOutcome === "free_correct" || quizOutcome === "choice_correct";
 
   return (
     <main className="mx-auto min-h-screen max-w-lg bg-[#F7F5F0] pb-24 text-[#2B2B28]">
@@ -749,7 +758,7 @@ export default function VoteAndQuizPage() {
             )}
           </div>
 
-          {/* 回答後：グラデーション正解リビール＆豆知識＆店長ストーリー導線 */}
+          {/* 回答後：グラデーション正解リビール＆豆知識 */}
           {isRevealed ? (
             <div
               ref={triviaBoxRef}
@@ -766,29 +775,6 @@ export default function VoteAndQuizPage() {
                   {currentShop.quiz_trivia}
                 </p>
               )}
-
-              {/* クイズ回答後 → 該当店舗の店長ストーリー（/search?shopId=...）へ直結 */}
-              <div className="mt-3 rounded-lg bg-white/15 p-3">
-                <p className="text-[11px] font-bold text-amber-200">
-                  このお店の「細かすぎるこだわり・趣味・失敗談」も公開中！
-                </p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Link
-                    href={searchStoryHref}
-                    onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
-                    className="rounded-md bg-white px-3 py-2 text-center text-xs font-extrabold text-[#244B3E] transition-colors hover:bg-[#F7F5F0]"
-                  >
-                    店長ストーリーを見る →
-                  </Link>
-                  <Link
-                    href="/coupons"
-                    onClick={() => void handleTriviaLinkClick("trivia_click_coupon")}
-                    className="rounded-md bg-white/20 px-3 py-2 text-center text-xs font-bold text-white transition-colors hover:bg-white/30"
-                  >
-                    クーポンを見る
-                  </Link>
-                </div>
-              </div>
             </div>
           ) : (
             <div className="p-4">
@@ -856,8 +842,34 @@ export default function VoteAndQuizPage() {
           )}
         </section>
 
-        {/* クイズ回答後に自然につながるアンケートフロー */}
+        {/* クイズ回答直後：1タップアンケート＆「①次のクイズへ / ②店長の細かすぎるこだわり / ③地元民の推しメニュー」 */}
         {isRevealed && !submitted && (
+          <div className="space-y-3">
+            <QuizPostSurveyFlow
+              shopId={currentShop.id}
+              shopName={currentShop.name}
+              isCorrect={isQuizCorrect}
+              triviaText={null}
+              onNextQuiz={handleNextShop}
+            />
+
+            {/* 任意で深掘りしたい人向けの「くわしい本音アンケート（6段階ループ）」トグル */}
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setShowDetailedSurvey((prev) => !prev)}
+                className="rounded-full border border-[#D7E0DA] bg-white px-3.5 py-1.5 text-[11px] font-bold text-[#244B3E] transition hover:bg-[#EDF2EF]"
+              >
+                {showDetailedSurvey
+                  ? "▲ くわしい本音アンケートを閉じる"
+                  : "▼ くわしい本音アンケート（抽選券カウント対象）も答える"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 任意展開：従来の詳細アンケートフロー */}
+        {isRevealed && !submitted && showDetailedSurvey && (
           <form
             onSubmit={handleVoteSubmit}
             className="space-y-5 rounded-xl border border-[#E6E1D6] bg-white p-4"
@@ -1095,7 +1107,7 @@ export default function VoteAndQuizPage() {
           </form>
         )}
 
-        {/* 投票完了後のグラフ表示 */}
+        {/* 詳細投票完了後のグラフ＆3大導線表示 */}
         {submitted && (
           <section className="space-y-4 rounded-xl border border-[#E6E1D6] bg-white p-4">
             {/* 抽選チケット進捗・獲得カード */}
@@ -1172,20 +1184,27 @@ export default function VoteAndQuizPage() {
               </div>
             )}
 
-            <div className="flex gap-2 pt-1">
+            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={handleNextShop}
-                className="flex-1 rounded-lg bg-[#244B3E] py-3 text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
+                className="rounded-lg bg-[#244B3E] px-3 py-2.5 text-center text-xs font-bold text-white transition-colors hover:bg-[#1C3A30]"
               >
-                次の店舗へ進む →
+                🎯 次のクイズへ
               </button>
               <Link
                 href={searchStoryHref}
                 onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
-                className="flex-1 rounded-lg border border-[#244B3E] bg-white py-3 text-center text-xs font-bold text-[#244B3E] transition-colors hover:bg-[#EDF2EF]"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-center text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100"
               >
-                店長ストーリーを見る
+                🔬 店長の細かすぎるこだわり
+              </Link>
+              <Link
+                href={searchMenuHref}
+                onClick={() => void handleTriviaLinkClick("trivia_click_detail")}
+                className="rounded-lg border border-emerald-300 bg-white px-3 py-2.5 text-center text-xs font-bold text-emerald-950 transition-colors hover:bg-emerald-50"
+              >
+                ♥ 地元民の推しメニュー
               </Link>
             </div>
           </section>
