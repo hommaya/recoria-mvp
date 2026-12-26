@@ -51,6 +51,7 @@ type StoryForm = {
   founding_episode: string;
   failure_story: string;
   unlucky_menu_comment: string;
+  proactive_voice_note: string;
   is_published: boolean;
 };
 
@@ -80,6 +81,7 @@ type BarrierDetailRow = {
 
 type VoteRow = {
   id: string;
+  shop_id?: string;
   awareness_status: string | null;
   barriers: string[] | null;
   wants_video: string | null;
@@ -103,6 +105,14 @@ const BARRIER_LABELS: Record<string, string> = {
   other: 'その他',
 };
 
+const BARRIER_ADVICE: Record<string, string> = {
+  no_interior_view: '店頭・店内の明るい写真を追加し、外から見える安心感を伝えるのが効果的です。',
+  unclear_price: '主力メニューや料金の目安を明記すると、初来店・未入店ユーザーの不安が減ります。',
+  hard_sell: '「相談だけでもOK」「自分のペースで見られる」といった案内を入れると反応が変わります。',
+  just_looking_unclear: 'おひとりさまや短時間利用の歓迎ポイントを補足すると来店ハードルが下がります。',
+  other: '自由回答・詳細設問の傾向を見ながら、よくある疑問を店舗情報に反映しましょう。',
+};
+
 function OwnerDashboardContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get('tab') === 'analytics' ? 'analytics' : 'info';
@@ -113,6 +123,8 @@ function OwnerDashboardContent() {
 
   // STEP 2（後から追記できる魅力項目）の展開状態
   const [showEnrichmentSection, setShowEnrichmentSection] = useState<boolean>(true);
+  // 分析タブ内の6段階サイクル詳細の開閉状態
+  const [showStageDetails, setShowStageDetails] = useState<boolean>(false);
 
   const [basicForm, setBasicForm] = useState<BasicShopForm>({
     name: '',
@@ -148,6 +160,7 @@ function OwnerDashboardContent() {
     founding_episode: '',
     failure_story: '',
     unlucky_menu_comment: '',
+    proactive_voice_note: '',
     is_published: true,
   });
 
@@ -160,6 +173,7 @@ function OwnerDashboardContent() {
   });
 
   const [votes, setVotes] = useState<VoteRow[]>([]);
+  const [benchmarkVotes, setBenchmarkVotes] = useState<VoteRow[]>([]);
   const [barrierDetails, setBarrierDetails] = useState<BarrierDetailRow[]>([]);
   const [menuVoteCounts, setMenuVoteCounts] = useState<Record<string, number>>({});
 
@@ -202,7 +216,8 @@ function OwnerDashboardContent() {
       form.obsessive_detail.trim() ||
         form.hobby.trim() ||
         form.founding_episode.trim() ||
-        form.failure_story.trim()
+        form.failure_story.trim() ||
+        form.proactive_voice_note.trim()
     );
     const hasGuide = Boolean(
       menuGuide.must_try_menu.trim() ||
@@ -215,8 +230,20 @@ function OwnerDashboardContent() {
     return { done, total: checks.length, hasMenu, hasCoupon, hasStory, hasGuide };
   }, [menuItems, coupons, form, menuGuide]);
 
-  const loadShopDetails = async (targetId: string) => {
+  const loadShopDetails = async (targetId: string, allShopsList?: ShopOption[]) => {
     if (!targetId) return;
+
+    const listToUse = allShopsList ?? shops;
+    const currentShopObj = listToUse.find((s) => s.id === targetId);
+    const peerShopIds = listToUse
+      .filter((s) => {
+        if (s.id === targetId) return false;
+        if (currentShopObj?.category && s.category) {
+          return s.category === currentShopObj.category || s.city === currentShopObj.city;
+        }
+        return true;
+      })
+      .map((s) => s.id);
 
     const [
       { data: shopRow },
@@ -227,6 +254,7 @@ function OwnerDashboardContent() {
       { data: voteRows },
       { data: barrierRows },
       { data: voteCountRows },
+      peerVotesRes,
     ] = await Promise.all([
       supabase.from('shops').select('*').eq('id', targetId).maybeSingle(),
       supabase
@@ -252,7 +280,7 @@ function OwnerDashboardContent() {
         .maybeSingle(),
       supabase
         .from('votes')
-        .select('id, awareness_status, barriers, wants_video, created_at')
+        .select('id, shop_id, awareness_status, barriers, wants_video, created_at')
         .eq('shop_id', targetId)
         .order('created_at', { ascending: false }),
       supabase
@@ -264,6 +292,12 @@ function OwnerDashboardContent() {
         .from('store_menu_vote_counts')
         .select('menu_item_id, vote_count')
         .eq('shop_id', targetId),
+      peerShopIds.length > 0
+        ? supabase
+            .from('votes')
+            .select('id, shop_id, awareness_status, barriers, wants_video, created_at')
+            .in('shop_id', peerShopIds)
+        : Promise.resolve({ data: [] as VoteRow[] }),
     ]);
 
     if (shopRow) {
@@ -305,6 +339,7 @@ function OwnerDashboardContent() {
         founding_episode: storyData.founding_episode ?? '',
         failure_story: storyData.failure_story ?? '',
         unlucky_menu_comment: storyData.unlucky_menu_comment ?? '',
+        proactive_voice_note: storyData.proactive_voice_note ?? '',
         is_published: storyData.is_published ?? true,
       });
     } else {
@@ -315,6 +350,7 @@ function OwnerDashboardContent() {
         founding_episode: '',
         failure_story: '',
         unlucky_menu_comment: '',
+        proactive_voice_note: '',
         is_published: true,
       });
     }
@@ -338,6 +374,7 @@ function OwnerDashboardContent() {
     }
 
     setVotes((voteRows ?? []) as VoteRow[]);
+    setBenchmarkVotes((peerVotesRes?.data ?? []) as VoteRow[]);
     setBarrierDetails((barrierRows ?? []) as BarrierDetailRow[]);
 
     const counts: Record<string, number> = {};
@@ -355,14 +392,15 @@ function OwnerDashboardContent() {
         .order('created_at', { ascending: true });
 
       if (shopList && shopList.length > 0) {
-        setShops(shopList as ShopOption[]);
+        const typedList = shopList as ShopOption[];
+        setShops(typedList);
         const paramShopId = searchParams.get('shopId');
         const matched = paramShopId
-          ? shopList.find((s) => s.id === paramShopId)
+          ? typedList.find((s) => s.id === paramShopId)
           : null;
-        const targetId = matched ? matched.id : shopList[0].id;
+        const targetId = matched ? matched.id : typedList[0].id;
         setShopId(targetId);
-        await loadShopDetails(targetId);
+        await loadShopDetails(targetId, typedList);
       }
     };
     void init();
@@ -602,6 +640,21 @@ function OwnerDashboardContent() {
     const visitedCount = votes.filter((v) => v.awareness_status === 'visited').length;
     const unvisitedCount = totalVotes - visitedCount;
 
+    // 1タップ・詳細回答から見える反応・印象の4分類
+    const wantToVisitCount = votes.filter(
+      (v) => v.awareness_status === 'curious_unvisited'
+    ).length;
+    const firstTimeCuriousCount = votes.filter(
+      (v) => v.awareness_status === 'first_time'
+    ).length;
+    const visitedConcernCount = votes.filter(
+      (v) =>
+        v.awareness_status === 'visited' &&
+        Array.isArray(v.barriers) &&
+        v.barriers.length > 0
+    ).length;
+    const visitedGoodCount = Math.max(0, visitedCount - visitedConcernCount);
+
     const barrierCounts: Record<string, number> = {
       no_interior_view: 0,
       unclear_price: 0,
@@ -609,13 +662,79 @@ function OwnerDashboardContent() {
       just_looking_unclear: 0,
       other: 0,
     };
+
+    // 入店経験 × バリア クロス集計用
+    const crossCounts: Record<string, { unvisited: number; visited: number }> = {
+      no_interior_view: { unvisited: 0, visited: 0 },
+      unclear_price: { unvisited: 0, visited: 0 },
+      hard_sell: { unvisited: 0, visited: 0 },
+      just_looking_unclear: { unvisited: 0, visited: 0 },
+      other: { unvisited: 0, visited: 0 },
+    };
+
     votes.forEach((v) => {
+      const isVisited = v.awareness_status === 'visited';
       if (Array.isArray(v.barriers)) {
         v.barriers.forEach((b) => {
           barrierCounts[b] = (barrierCounts[b] ?? 0) + 1;
+          if (!crossCounts[b]) {
+            crossCounts[b] = { unvisited: 0, visited: 0 };
+          }
+          if (isVisited) {
+            crossCounts[b].visited += 1;
+          } else {
+            crossCounts[b].unvisited += 1;
+          }
         });
       }
     });
+
+    // 周辺・同ジャンル比較（他店舗平均のバリア出現率）
+    const peerTotal = benchmarkVotes.length;
+    const peerBarrierCounts: Record<string, number> = {
+      no_interior_view: 0,
+      unclear_price: 0,
+      hard_sell: 0,
+      just_looking_unclear: 0,
+      other: 0,
+    };
+    benchmarkVotes.forEach((v) => {
+      if (Array.isArray(v.barriers)) {
+        v.barriers.forEach((b) => {
+          peerBarrierCounts[b] = (peerBarrierCounts[b] ?? 0) + 1;
+        });
+      }
+    });
+
+    const comparisonRows = Object.entries(BARRIER_LABELS).map(([key, label]) => {
+      const myCount = barrierCounts[key] ?? 0;
+      const myRate = totalVotes > 0 ? Math.round((myCount / totalVotes) * 100) : 0;
+      const peerRate =
+        peerTotal > 0
+          ? Math.round(((peerBarrierCounts[key] ?? 0) / peerTotal) * 100)
+          : 0;
+      return {
+        key,
+        label,
+        myCount,
+        myRate,
+        peerRate,
+        diff: myRate - peerRate,
+      };
+    });
+
+    // 改善優先度 TOP3
+    const top3Improvements = Object.entries(barrierCounts)
+      .map(([key, count]) => ({
+        key,
+        label: BARRIER_LABELS[key] ?? key,
+        count,
+        pct: totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0,
+        advice: BARRIER_ADVICE[key] ?? BARRIER_ADVICE.other,
+      }))
+      .filter((row) => row.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
 
     const stageStats: Record<number, { count: number; codes: Record<string, number> }> = {
       1: { count: 0, codes: {} },
@@ -650,11 +769,19 @@ function OwnerDashboardContent() {
       totalVotes,
       visitedCount,
       unvisitedCount,
+      wantToVisitCount,
+      firstTimeCuriousCount,
+      visitedGoodCount,
+      visitedConcernCount,
       barrierCounts,
+      crossCounts,
+      comparisonRows,
+      peerTotal,
+      top3Improvements,
       stageStats,
       rankedMenus,
     };
-  }, [votes, barrierDetails, menuItems, menuVoteCounts]);
+  }, [votes, benchmarkVotes, barrierDetails, menuItems, menuVoteCounts]);
 
   const foodItems = menuItems.filter((m) => m.menu_type === 'food');
   const drinkItems = menuItems.filter((m) => m.menu_type === 'drink');
@@ -662,7 +789,12 @@ function OwnerDashboardContent() {
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-slate-900">店舗オーナー管理画面</h1>
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">店舗オーナー管理画面</h1>
+          <p className="text-xs text-slate-500">
+            口コミには出ない「来店前の本音・第一印象・改善ポイント」を可視化
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/owner/new"
@@ -1038,6 +1170,15 @@ function OwnerDashboardContent() {
                       placeholder="④ 笑える失敗談・裏話"
                       className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
                     />
+                    <textarea
+                      rows={2}
+                      value={form.proactive_voice_note}
+                      onChange={(e) =>
+                        setForm({ ...form, proactive_voice_note: e.target.value })
+                      }
+                      placeholder="⑤ 初来店・未入店の方が気になりがちなポイントへの先回り回答（例：1名利用歓迎・予算目安など）"
+                      className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                    />
                     <input
                       type="text"
                       value={form.unlucky_menu_comment}
@@ -1313,6 +1454,7 @@ function OwnerDashboardContent() {
 
       {activeTab === 'analytics' && (
         <div className="space-y-6">
+          {/* 1. 生の声サマリー（見やすさ重視） */}
           <section className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
               <p className="text-[11px] font-bold text-slate-500">累計回答数</p>
@@ -1334,21 +1476,105 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
+          {/* 2. 網羅性：お客様・見込み客の反応＆印象内訳 */}
+          <section className="rounded-xl border border-emerald-200/80 bg-[#EDF2EF]/60 p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-[#244B3E]">
+                お客様・見込み客の反応・印象内訳
+              </h2>
+              <span className="text-[11px] font-medium text-slate-600">
+                口コミ前の生の温度感
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-lg border bg-white p-2.5">
+                <p className="text-[10px] font-bold text-slate-500">行ってみたい</p>
+                <p className="mt-1 text-lg font-black text-[#244B3E] tabular-nums">
+                  {analytics.wantToVisitCount}件
+                </p>
+              </div>
+              <div className="rounded-lg border bg-white p-2.5">
+                <p className="text-[10px] font-bold text-slate-500">知れてよかった</p>
+                <p className="mt-1 text-lg font-black text-slate-800 tabular-nums">
+                  {analytics.firstTimeCuriousCount}件
+                </p>
+              </div>
+              <div className="rounded-lg border bg-white p-2.5">
+                <p className="text-[10px] font-bold text-slate-500">入店・好印象</p>
+                <p className="mt-1 text-lg font-black text-emerald-800 tabular-nums">
+                  {analytics.visitedGoodCount}件
+                </p>
+              </div>
+              <div className="rounded-lg border bg-white p-2.5">
+                <p className="text-[10px] font-bold text-slate-500">入店・気になる点</p>
+                <p className="mt-1 text-lg font-black text-[#B86B43] tabular-nums">
+                  {analytics.visitedConcernCount}件
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. 改善優先度 TOP3 */}
+          <section className="rounded-xl border border-amber-200 bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900">
+                改善優先度 TOP3（来店・リピートを伸ばす伸びしろ）
+              </h2>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                優先アクション
+              </span>
+            </div>
+            {analytics.top3Improvements.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                回答データが蓄積されると、優先して改善すべきポイントTOP3が表示されます。
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {analytics.top3Improvements.map((item, idx) => (
+                  <div
+                    key={item.key}
+                    className="rounded-lg border border-amber-100 bg-amber-50/50 p-3 space-y-1"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-slate-900">
+                        #{idx + 1} {item.label}
+                      </span>
+                      <span className="font-bold text-[#B86B43] tabular-nums">
+                        {item.count}件（{item.pct}%）
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-700">
+                      {item.advice}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 4. 分析機能：バリア別集計 ＋ 入店経験クロス集計 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
-              アンケート調査記録：バリア別集計
+              アンケート調査記録：バリア別集計＆入店経験クロス分析
             </h2>
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {Object.entries(BARRIER_LABELS).map(([key, label]) => {
                 const count = analytics.barrierCounts[key] ?? 0;
                 const pct =
                   analytics.totalVotes > 0
                     ? Math.round((count / analytics.totalVotes) * 100)
                     : 0;
+                const cross = analytics.crossCounts[key] ?? {
+                  unvisited: 0,
+                  visited: 0,
+                };
                 return (
                   <div key={key} className="space-y-1 text-xs">
-                    <div className="flex justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="font-medium text-slate-800">{label}</span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        未入店 {cross.unvisited} ／ 経験あり {cross.visited}
+                      </span>
                       <span className="font-bold text-[#244B3E] tabular-nums">
                         {count}件（{pct}%）
                       </span>
@@ -1365,53 +1591,118 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
+          {/* 5. 分析機能：周辺・同ジャンル店舗との比較 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
-                6段階サイクル累積データ（STEP 1〜6）
+                周辺・同ジャンル平均との比較
               </h2>
-              <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E] tabular-nums">
-                累積 {barrierDetails.length} 件
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                比較対象：{analytics.peerTotal}件
               </span>
             </div>
-
-            <div className="space-y-2.5">
-              {[1, 2, 3, 4, 5, 6].map((stNum) => {
-                const st = analytics.stageStats[stNum];
-                const topCodes = Object.entries(st.codes)
-                  .sort((a, b) => b[1] - a[1])
-                  .slice(0, 3);
-
-                return (
-                  <div key={stNum} className="rounded-lg border bg-slate-50 p-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-900">
-                        {STAGE_LABELS[stNum]}
+            {analytics.peerTotal === 0 ? (
+              <p className="text-xs text-slate-400">
+                比較対象となる他店舗の回答データがまだありません。
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {analytics.comparisonRows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <span className="font-bold text-slate-800">{row.label}</span>
+                    <div className="flex items-center gap-3 tabular-nums">
+                      <span className="text-slate-700">
+                        自店 <strong>{row.myRate}%</strong>
                       </span>
-                      <span className="rounded bg-white px-2 py-0.5 font-bold text-emerald-900 border tabular-nums">
-                        {st.count}回
+                      <span className="text-slate-500">他店 {row.peerRate}%</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          row.diff <= 0
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {row.diff > 0 ? `+${row.diff}%` : `${row.diff}%`}
                       </span>
                     </div>
-                    {topCodes.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {topCodes.map(([code, cnt]) => (
-                          <span
-                            key={code}
-                            className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] text-slate-700"
-                          >
-                            {code}：{cnt}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400">まだデータがありません</p>
-                    )}
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
 
+          {/* 6. 6段階サイクル累積データ（開閉式で見やすさ確保） */}
+          <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-bold text-sm text-slate-900">
+                  6段階サイクル累積データ（STEP 1〜6）
+                </h2>
+                <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E] tabular-nums">
+                  累積 {barrierDetails.length} 件
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStageDetails((prev) => !prev)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              >
+                {showStageDetails ? '▲ 折りたたむ' : '▼ 詳細を表示'}
+              </button>
+            </div>
+
+            {showStageDetails ? (
+              <div className="space-y-2.5 pt-1">
+                {[1, 2, 3, 4, 5, 6].map((stNum) => {
+                  const st = analytics.stageStats[stNum];
+                  const topCodes = Object.entries(st.codes)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 3);
+
+                  return (
+                    <div
+                      key={stNum}
+                      className="rounded-lg border bg-slate-50 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-900">
+                          {STAGE_LABELS[stNum]}
+                        </span>
+                        <span className="rounded bg-white px-2 py-0.5 font-bold text-emerald-900 border tabular-nums">
+                          {st.count}回
+                        </span>
+                      </div>
+                      {topCodes.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {topCodes.map(([code, cnt]) => (
+                            <span
+                              key={code}
+                              className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] text-slate-700"
+                            >
+                              {code}：{cnt}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-400">
+                          まだデータがありません
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                未入店ユーザーの段階別本音データ（全6ステップ）を格納しています。「詳細を表示」から各ステップの回答傾向を確認できます。
+              </p>
+            )}
+          </section>
+
+          {/* 7. 好きなメニュー投票ランキング */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
               好きなメニュー投票ランキング
