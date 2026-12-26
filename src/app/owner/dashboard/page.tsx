@@ -89,23 +89,46 @@ type VoteRow = {
   created_at: string;
 };
 
+type RecognitionKey =
+  | 'know_place'
+  | 'passed_front'
+  | 'interested'
+  | 'first_time';
+
+const RECOGNITION_ITEMS: { key: RecognitionKey; label: string }[] = [
+  { key: 'know_place', label: '場所は知っている' },
+  { key: 'passed_front', label: '店舗前を通ったことある' },
+  { key: 'interested', label: '気になっている' },
+  { key: 'first_time', label: '今回初めて知った' },
+];
+
 const STAGE_META: Record<
   number,
   { title: string; question: string; fallbackItems: string[] }
 > = {
   1: {
     title: 'STEP 1：外観・入りやすさ',
-    question: '外から見たとき、店内の雰囲気や清潔感・入りやすさに気になる点はありますか？',
+    question:
+      '外から見たとき、店内の雰囲気や清潔感・入りやすさに気になる点はありますか？',
     fallbackItems: [
       '店内の様子が外から見えない',
-      '店内の掃除・清潔感',
-      '営業しているか分かりづらい',
-      '敷居が高そう・入りづらさ',
+      'メニューや値段がわからない',
+      '駐車場が停めやすいか不明',
+      'ひとりでも入りやすいか不明',
+      '子連れで行けるか不明',
+      '営業中か分かりづらい',
+      '混雑・待ち時間が読めない',
+      'キャッシュレス対応か不明',
+      '味や雰囲気の口コミが少ない',
+      '常連客ばかりで入りづらそう',
+      '予約が必要かわからない',
+      '敷居が高そう・その他',
     ],
   },
   2: {
     title: 'STEP 2：価格・メニューの明確さ',
-    question: '料金の目安やメニュー内容・コスパについて、知りたい・気になることは何ですか？',
+    question:
+      '料金の目安やメニュー内容・コスパについて、知りたい・気になることは何ですか？',
     fallbackItems: [
       '料金・価格の目安がわからない',
       'メニュー数・品揃えの少なさ',
@@ -115,7 +138,8 @@ const STAGE_META: Record<
   },
   3: {
     title: 'STEP 3：営業・接客への安心感',
-    question: 'スタッフの対応や勧誘・営業のしやすさについて、どんな印象や不安がありますか？',
+    question:
+      'スタッフの対応や勧誘・営業のしやすさについて、どんな印象や不安がありますか？',
     fallbackItems: [
       '強引な営業・勧誘をされそう',
       '断りやすい雰囲気か不明',
@@ -125,7 +149,8 @@ const STAGE_META: Record<
   },
   4: {
     title: 'STEP 4：利用シーン・気軽さ',
-    question: 'ひとり利用・相談だけ・子連れ・待ち時間など、利用シーンで気になる点は？',
+    question:
+      'ひとり利用・相談だけ・子連れ・待ち時間など、利用シーンで気になる点は？',
     fallbackItems: [
       '見るだけ・相談だけでも大丈夫か',
       'ひとりでも入りやすいか',
@@ -135,7 +160,8 @@ const STAGE_META: Record<
   },
   5: {
     title: 'STEP 5：店舗情報・アクセス',
-    question: '営業時間・定休日・駐車場・支払い方法など、来店前に迷う情報はありますか？',
+    question:
+      '営業時間・定休日・駐車場・支払い方法など、来店前に迷う情報はありますか？',
     fallbackItems: [
       '駐車場の有無・停めやすさ',
       '営業時間・定休日が不明',
@@ -145,7 +171,8 @@ const STAGE_META: Record<
   },
   6: {
     title: 'STEP 6：口コミ・信頼感',
-    question: 'お店のこだわり・実績・地元での評判など、安心感につながる要素は何ですか？',
+    question:
+      'お店のこだわり・実績・地元での評判など、安心感につながる要素は何ですか？',
     fallbackItems: [
       '口コミ・リアルな感想が少ない',
       '店主のこだわり・人柄が見えない',
@@ -207,6 +234,52 @@ function formatFullDateTime(iso: string): string {
   return `${y}年${m}月${day}日 ${hh}:${mm}`;
 }
 
+function formatSignedPercent(diffPct: number): string {
+  if (diffPct > 0) return `+${diffPct}%`;
+  if (diffPct < 0) return `${diffPct}%`;
+  return '0%';
+}
+
+function signedColorClass(diffPct: number): string {
+  if (diffPct > 0) return 'text-emerald-700 font-extrabold';
+  if (diffPct < 0) return 'text-rose-600 font-extrabold';
+  return 'text-slate-500 font-bold';
+}
+
+function mapRecognitionKey(status: string | null): RecognitionKey | null {
+  if (!status) return null;
+  if (
+    status === 'know_place' ||
+    status === 'known_place' ||
+    status === 'visited' ||
+    status.includes('場所')
+  ) {
+    return 'know_place';
+  }
+  if (
+    status === 'passed_front' ||
+    status === 'passed_by' ||
+    status.includes('前を通った')
+  ) {
+    return 'passed_front';
+  }
+  if (
+    status === 'interested' ||
+    status === 'curious_unvisited' ||
+    status.includes('気になっている')
+  ) {
+    return 'interested';
+  }
+  if (
+    status === 'first_time' ||
+    status === 'new_discovery' ||
+    status.includes('初めて知った')
+  ) {
+    return 'first_time';
+  }
+  return null;
+}
+
 function OwnerDashboardContent() {
   const searchParams = useSearchParams();
   const initialTab =
@@ -216,18 +289,15 @@ function OwnerDashboardContent() {
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [shopId, setShopId] = useState<string>('');
 
-  // STEP 2（後から追記できる魅力項目）の展開状態
   const [showEnrichmentSection, setShowEnrichmentSection] =
     useState<boolean>(true);
-  // 分析タブ内の6段階サイクル詳細の開閉状態（デフォルト展開で全設問を見やすく）
   const [showStageDetails, setShowStageDetails] = useState<boolean>(true);
-  // 「詳細回答データ」パネルの開閉状態
-  const [showDetailedAnswerData, setShowDetailedAnswerData] =
-    useState<boolean>(false);
-  // 詳細回答データ内のSTEP絞り込み
-  const [detailStageFilter, setDetailStageFilter] = useState<number | 'all'>(
-    'all'
-  );
+
+  // ステップごとの「グラフ表示」開閉状態と選択中の設問
+  const [openGraphStage, setOpenGraphStage] = useState<number | null>(null);
+  const [selectedQuestionByStage, setSelectedQuestionByStage] = useState<
+    Record<number, string>
+  >({});
 
   const [basicForm, setBasicForm] = useState<BasicShopForm>({
     name: '',
@@ -307,7 +377,6 @@ function OwnerDashboardContent() {
     [shops, shopId]
   );
 
-  // 各STEPの設問文・選択肢一覧（ジャンル別設定があれば反映）
   const stageQuestionsMap = useMemo(() => {
     const result: Record<
       number,
@@ -835,6 +904,63 @@ function OwnerDashboardContent() {
     ).length;
     const visitedGoodCount = Math.max(0, visitedCount - visitedConcernCount);
 
+    // Q2（4選択肢）集計 + 前回比較（直近半分 vs 前半分 の割合差 %）
+    const recCounts: Record<RecognitionKey, number> = {
+      know_place: 0,
+      passed_front: 0,
+      interested: 0,
+      first_time: 0,
+    };
+    const chronologicalVotes = [...votes].sort((a, b) =>
+      a.created_at.localeCompare(b.created_at)
+    );
+    const halfIdx = Math.floor(chronologicalVotes.length / 2);
+    const prevHalfVotes = chronologicalVotes.slice(0, halfIdx);
+    const currHalfVotes = chronologicalVotes.slice(halfIdx);
+
+    const countRecInList = (list: VoteRow[]) => {
+      const map: Record<RecognitionKey, number> = {
+        know_place: 0,
+        passed_front: 0,
+        interested: 0,
+        first_time: 0,
+      };
+      list.forEach((v) => {
+        const k = mapRecognitionKey(v.awareness_status);
+        if (k) map[k] += 1;
+      });
+      return map;
+    };
+
+    const prevRecCounts = countRecInList(prevHalfVotes);
+    const currRecCounts = countRecInList(currHalfVotes);
+
+    const recognitionStats = RECOGNITION_ITEMS.map((item) => {
+      votes.forEach((v) => {
+        if (mapRecognitionKey(v.awareness_status) === item.key) {
+          recCounts[item.key] += 1;
+        }
+      });
+      const count = recCounts[item.key];
+      const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+      const currPct =
+        currHalfVotes.length > 0
+          ? Math.round((currRecCounts[item.key] / currHalfVotes.length) * 100)
+          : 0;
+      const prevPct =
+        prevHalfVotes.length > 0
+          ? Math.round((prevRecCounts[item.key] / prevHalfVotes.length) * 100)
+          : 0;
+      const diffPct = prevHalfVotes.length > 0 ? currPct - prevPct : 0;
+
+      return {
+        ...item,
+        count,
+        pct,
+        diffPct,
+      };
+    });
+
     const barrierCounts: Record<string, number> = {
       no_interior_view: 0,
       unclear_price: 0,
@@ -940,49 +1066,6 @@ function OwnerDashboardContent() {
       }
     });
 
-    const monthlyMap: Record<
-      string,
-      { month: string; sortKey: string; cycleCount: number; codeCount: number }
-    > = {};
-    barrierDetails.forEach((row) => {
-      const d = new Date(row.created_at);
-      if (Number.isNaN(d.getTime())) return;
-      const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
-        2,
-        '0'
-      )}`;
-      const monthLabel = formatYearMonth(row.created_at);
-      if (!monthlyMap[sortKey]) {
-        monthlyMap[sortKey] = {
-          month: monthLabel,
-          sortKey,
-          cycleCount: 0,
-          codeCount: 0,
-        };
-      }
-      monthlyMap[sortKey].cycleCount += 1;
-      monthlyMap[sortKey].codeCount += parseCodes(row.selected_codes).length;
-    });
-
-    let runningAnswers = 0;
-    let runningCycles = 0;
-    const monthlySeries = Object.values(monthlyMap)
-      .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
-      .map((item) => {
-        runningCycles += item.cycleCount;
-        runningAnswers += item.codeCount;
-        return {
-          ...item,
-          cumulativeCycles: runningCycles,
-          cumulativeAnswers: runningAnswers,
-        };
-      });
-
-    const totalCycleCodes = barrierDetails.reduce(
-      (sum, row) => sum + parseCodes(row.selected_codes).length,
-      0
-    );
-
     const rankedMenus = [...menuItems]
       .map((m) => ({ ...m, votes: menuVoteCounts[m.id] ?? 0 }))
       .sort((a, b) => b.votes - a.votes);
@@ -995,6 +1078,7 @@ function OwnerDashboardContent() {
       firstTimeCuriousCount,
       visitedGoodCount,
       visitedConcernCount,
+      recognitionStats,
       barrierCounts,
       unvisitedBarrierCounts,
       visitedBarrierCounts,
@@ -1002,70 +1086,115 @@ function OwnerDashboardContent() {
       peerTotal,
       top3Improvements,
       stageStats,
-      monthlySeries,
-      totalCycleCodes,
       rankedMenus,
     };
   }, [votes, benchmarkVotes, barrierDetails, menuItems, menuVoteCounts]);
 
-  const filteredDetailRows = useMemo(() => {
-    if (detailStageFilter === 'all') return barrierDetails;
-    return barrierDetails.filter(
-      (row) => Number(row.stage_number) === detailStageFilter
-    );
-  }, [barrierDetails, detailStageFilter]);
-
   const foodItems = menuItems.filter((m) => m.menu_type === 'food');
   const drinkItems = menuItems.filter((m) => m.menu_type === 'drink');
 
-  const chartSvg = useMemo(() => {
-    const data = analytics.monthlySeries;
-    if (data.length === 0) return null;
+  // 選択されたステップ＆設問に対する折れ線グラフと前回比較％推移を計算
+  const buildStageQuestionTrend = (stageNum: number, selectedQuestion: string) => {
+    const stageRows = [...barrierDetails]
+      .filter((r) => Number(r.stage_number) === stageNum)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-    const width = 560;
-    const height = 210;
-    const padLeft = 40;
-    const padRight = 24;
-    const padTop = 20;
-    const padBottom = 38;
-    const innerW = width - padLeft - padRight;
-    const innerH = height - padTop - padBottom;
+    const monthBuckets: Record<
+      string,
+      {
+        month: string;
+        sortKey: string;
+        totalCycles: number;
+        matchedCount: number;
+      }
+    > = {};
 
-    const maxVal = Math.max(
-      1,
-      ...data.map((d) => Math.max(d.cumulativeAnswers, d.cumulativeCycles))
+    stageRows.forEach((row) => {
+      const d = new Date(row.created_at);
+      if (Number.isNaN(d.getTime())) return;
+      const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}`;
+      const monthLabel = formatYearMonth(row.created_at);
+      if (!monthBuckets[sortKey]) {
+        monthBuckets[sortKey] = {
+          month: monthLabel,
+          sortKey,
+          totalCycles: 0,
+          matchedCount: 0,
+        };
+      }
+      monthBuckets[sortKey].totalCycles += 1;
+      const codes = parseCodes(row.selected_codes);
+      const isMatch =
+        !selectedQuestion ||
+        selectedQuestion === '__ALL__' ||
+        codes.some((c) => c === selectedQuestion || c.includes(selectedQuestion));
+      if (isMatch) {
+        monthBuckets[sortKey].matchedCount +=
+          selectedQuestion && selectedQuestion !== '__ALL__'
+            ? codes.filter(
+                (c) => c === selectedQuestion || c.includes(selectedQuestion)
+              ).length || 1
+            : Math.max(1, codes.length);
+      }
+    });
+
+    let cumulativeCount = 0;
+    let cumulativeCycles = 0;
+    const rawSorted = Object.values(monthBuckets).sort((a, b) =>
+      a.sortKey.localeCompare(b.sortKey)
     );
 
-    const getX = (idx: number) =>
-      data.length === 1
-        ? padLeft + innerW / 2
-        : padLeft + (idx / (data.length - 1)) * innerW;
+    const series = rawSorted.map((item, idx) => {
+      cumulativeCount += item.matchedCount;
+      cumulativeCycles += item.totalCycles;
+      const currentRatePct =
+        cumulativeCycles > 0
+          ? Math.round((cumulativeCount / cumulativeCycles) * 100)
+          : 0;
+      const prevItem = idx > 0 ? rawSorted[idx - 1] : null;
+      const prevCumulativeCycles =
+        idx > 0
+          ? rawSorted
+              .slice(0, idx)
+              .reduce((acc, prev) => acc + prev.totalCycles, 0)
+          : 0;
+      const prevCumulativeCount =
+        idx > 0
+          ? rawSorted
+              .slice(0, idx)
+              .reduce((acc, prev) => acc + prev.matchedCount, 0)
+          : 0;
+      const prevRatePct =
+        prevCumulativeCycles > 0
+          ? Math.round((prevCumulativeCount / prevCumulativeCycles) * 100)
+          : 0;
 
-    const getY = (val: number) => padTop + innerH - (val / maxVal) * innerH;
+      const diffPct = prevItem ? currentRatePct - prevRatePct : 0;
 
-    const cyclePoints = data
-      .map((d, i) => `${getX(i)},${getY(d.cumulativeCycles)}`)
-      .join(' ');
-    const answerPoints = data
-      .map((d, i) => `${getX(i)},${getY(d.cumulativeAnswers)}`)
-      .join(' ');
+      return {
+        ...item,
+        cumulativeCount,
+        cumulativeCycles,
+        ratePct: currentRatePct,
+        diffPct,
+        hasPrev: Boolean(prevItem),
+      };
+    });
+
+    const latestDiffPct =
+      series.length > 0 ? series[series.length - 1].diffPct : 0;
 
     return {
-      width,
-      height,
-      padLeft,
-      padRight,
-      padTop,
-      padBottom,
-      innerW,
-      innerH,
-      maxVal,
-      getX,
-      getY,
-      cyclePoints,
-      answerPoints,
+      rows: [...stageRows].reverse(),
+      series,
+      totalMatched: cumulativeCount,
+      totalCycles: cumulativeCycles,
+      latestDiffPct,
     };
-  }, [analytics.monthlySeries]);
+  };
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-4 pb-24">
@@ -1812,7 +1941,50 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 2. お客様・見込み客の反応＆印象内訳 */}
+          {/* 2. Q2：認知度・接点の内訳（4選択肢＋前回比較＋－％色分け） */}
+          <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900">
+                Q2：どのくらい知っていましたか？
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                前回比（＋緑色 / －赤色）
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {analytics.recognitionStats.map((item) => (
+                <div
+                  key={item.key}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-900">
+                      {item.label}
+                    </span>
+                    <span className={signedColorClass(item.diffPct)}>
+                      {formatSignedPercent(item.diffPct)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs tabular-nums">
+                    <span className="text-lg font-black text-[#244B3E]">
+                      {item.count}件
+                    </span>
+                    <span className="font-bold text-slate-600">
+                      {item.pct}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/70">
+                    <div
+                      className="h-full rounded-full bg-[#244B3E]"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 3. お客様・見込み客の反応＆印象内訳 */}
           <section className="rounded-xl border border-emerald-200/80 bg-[#EDF2EF]/60 p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-[#244B3E]">
@@ -1858,7 +2030,7 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 3. 改善優先度 TOP3 */}
+          {/* 4. 改善優先度 TOP3 */}
           <section className="rounded-xl border border-amber-200 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -1896,7 +2068,7 @@ function OwnerDashboardContent() {
             )}
           </section>
 
-          {/* 4-A. 【分離】未入店ユーザーのハードル別グラフ */}
+          {/* 5-A. 【分離】未入店ユーザーのハードル別グラフ */}
           <section className="rounded-xl border border-amber-200/80 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -1933,7 +2105,7 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 4-B. 【分離】入店経験ありユーザーの気になる点グラフ */}
+          {/* 5-B. 【分離】入店経験ありユーザーの気になる点グラフ */}
           <section className="rounded-xl border border-emerald-200/80 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -1970,7 +2142,7 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 5. 周辺・同ジャンル店舗との比較 */}
+          {/* 6. 周辺・同ジャンル店舗との比較 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -2015,7 +2187,7 @@ function OwnerDashboardContent() {
             )}
           </section>
 
-          {/* 6. 6段階サイクル累積データ（STEP 1〜6）＋ 全設問表示 ＋ 詳細回答データボタン */}
+          {/* 7. 6段階サイクル累積データ（STEP 1〜6）＋ ステップごとの「グラフ表示」 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -2026,28 +2198,13 @@ function OwnerDashboardContent() {
                   累積 {barrierDetails.length} 件
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDetailedAnswerData((prev) => !prev)}
-                  className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                    showDetailedAnswerData
-                      ? 'bg-[#244B3E] text-white'
-                      : 'border border-[#244B3E] bg-white text-[#244B3E] hover:bg-[#EDF2EF]'
-                  }`}
-                >
-                  {showDetailedAnswerData
-                    ? '詳細回答データを閉じる'
-                    : '詳細回答データ'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowStageDetails((prev) => !prev)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  {showStageDetails ? '▲ 折りたたむ' : '▼ 全設問を表示'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowStageDetails((prev) => !prev)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              >
+                {showStageDetails ? '▲ 折りたたむ' : '▼ 全設問を表示'}
+              </button>
             </div>
 
             {showStageDetails ? (
@@ -2055,39 +2212,89 @@ function OwnerDashboardContent() {
                 {[1, 2, 3, 4, 5, 6].map((stNum) => {
                   const st = analytics.stageStats[stNum];
                   const qInfo = stageQuestionsMap[stNum];
-                  const codeEntries = Object.entries(st.codes).sort(
-                    (a, b) => b[1] - a[1]
+                  const isGraphOpen = openGraphStage === stNum;
+                  const activeQuestion =
+                    selectedQuestionByStage[stNum] || '__ALL__';
+                  const trend = isGraphOpen
+                    ? buildStageQuestionTrend(stNum, activeQuestion)
+                    : null;
+
+                  // グラフSVG座標計算
+                  const chartW = 520;
+                  const chartH = 180;
+                  const pL = 38;
+                  const pR = 20;
+                  const pT = 18;
+                  const pB = 34;
+                  const iW = chartW - pL - pR;
+                  const iH = chartH - pT - pB;
+                  const series = trend?.series ?? [];
+                  const maxRate = Math.max(
+                    100,
+                    ...series.map((pt) => pt.ratePct)
                   );
+                  const getPtX = (i: number) =>
+                    series.length === 1
+                      ? pL + iW / 2
+                      : pL + (i / (series.length - 1)) * iW;
+                  const getPtY = (val: number) =>
+                    pT + iH - (val / maxRate) * iH;
+                  const polylinePts = series
+                    .map((pt, i) => `${getPtX(i)},${getPtY(pt.ratePct)}`)
+                    .join(' ');
 
                   return (
                     <div
                       key={stNum}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2"
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-[#244B3E]">
                           {qInfo.title}
                         </span>
-                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-emerald-900 border tabular-nums">
-                          回答 {st.count}回
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-emerald-900 border tabular-nums">
+                            回答 {st.count}回
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenGraphStage((prev) =>
+                                prev === stNum ? null : stNum
+                              );
+                              if (!selectedQuestionByStage[stNum]) {
+                                setSelectedQuestionByStage((prev) => ({
+                                  ...prev,
+                                  [stNum]: '__ALL__',
+                                }));
+                              }
+                            }}
+                            className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${
+                              isGraphOpen
+                                ? 'bg-[#244B3E] text-white'
+                                : 'border border-[#244B3E] bg-white text-[#244B3E] hover:bg-[#EDF2EF]'
+                            }`}
+                          >
+                            {isGraphOpen ? 'グラフを閉じる' : 'グラフ表示'}
+                          </button>
+                        </div>
                       </div>
 
                       <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2">
                         <p className="text-xs font-bold text-slate-900">
                           設問：{qInfo.question}
                         </p>
-                        {qInfo.subtitle && qInfo.subtitle !== qInfo.question && (
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {qInfo.subtitle}
-                          </p>
-                        )}
+                        {qInfo.subtitle &&
+                          qInfo.subtitle !== qInfo.question && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {qInfo.subtitle}
+                            </p>
+                          )}
                       </div>
 
-                      {/* 各ステップで確認している選択肢・観点一覧＋集計 */}
                       <div className="space-y-1.5 pt-0.5">
                         <p className="text-[10px] font-bold text-slate-500">
-                          チェック観点・選択肢（お客様が気にしている対象）
+                          チェック観点・選択肢（クリックするとその設問をグラフ対象に選択）
                         </p>
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                           {qInfo.options.map((opt) => {
@@ -2098,286 +2305,298 @@ function OwnerDashboardContent() {
                               st.count > 0
                                 ? Math.round((matchedCount / st.count) * 100)
                                 : 0;
+                            const isSelected = activeQuestion === opt.label;
                             return (
-                              <div
+                              <button
                                 key={`${stNum}-${opt.code}-${opt.label}`}
-                                className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                                type="button"
+                                onClick={() => {
+                                  setOpenGraphStage(stNum);
+                                  setSelectedQuestionByStage((prev) => ({
+                                    ...prev,
+                                    [stNum]: opt.label,
+                                  }));
+                                }}
+                                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-[11px] transition ${
+                                  isSelected
+                                    ? 'border-[#244B3E] bg-[#EDF2EF] font-bold text-[#244B3E]'
+                                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#244B3E]/50'
+                                }`}
                               >
-                                <span className="truncate font-medium text-slate-800">
-                                  ・{opt.label}
-                                </span>
+                                <span className="truncate">・{opt.label}</span>
                                 <span className="ml-2 shrink-0 font-bold text-[#244B3E] tabular-nums">
                                   {matchedCount}件（{pct}%）
                                 </span>
-                              </div>
+                              </button>
                             );
                           })}
                         </div>
-
-                        {/* 選択肢ラベルと異なるコードが保存されている場合の補足 */}
-                        {codeEntries.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {codeEntries.map(([code, cnt]) => (
-                              <span
-                                key={code}
-                                className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[10px] font-medium text-[#244B3E] tabular-nums"
-                              >
-                                {code}：{cnt}
-                              </span>
-                            ))}
-                          </div>
-                        )}
                       </div>
+
+                      {/* ステップ内の「グラフ表示」パネル */}
+                      {isGraphOpen && trend && (
+                        <div className="mt-2 space-y-3 rounded-xl border border-[#C9D6CE] bg-white p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <div className="space-y-1">
+                              <p className="text-xs font-extrabold text-[#244B3E]">
+                                {qInfo.title} — 設問別 折れ線グラフ
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="text-[11px] font-bold text-slate-600">
+                                  設問を選択：
+                                </label>
+                                <select
+                                  value={activeQuestion}
+                                  onChange={(e) =>
+                                    setSelectedQuestionByStage((prev) => ({
+                                      ...prev,
+                                      [stNum]: e.target.value,
+                                    }))
+                                  }
+                                  className="rounded-lg border bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-900"
+                                >
+                                  <option value="__ALL__">
+                                    ステップ全体の設問（すべて）
+                                  </option>
+                                  {qInfo.options.map((opt) => (
+                                    <option key={opt.label} value={opt.label}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="text-right text-xs tabular-nums">
+                              <p className="text-[11px] text-slate-500">
+                                前回比較（％推移）
+                              </p>
+                              <p
+                                className={`text-sm ${signedColorClass(
+                                  trend.latestDiffPct
+                                )}`}
+                              >
+                                {formatSignedPercent(trend.latestDiffPct)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                累計回数
+                              </p>
+                              <p className="text-sm font-black text-slate-900">
+                                {trend.totalCycles}回
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                累計回答数
+                              </p>
+                              <p className="text-sm font-black text-[#244B3E]">
+                                {trend.totalMatched}件
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                前回比
+                              </p>
+                              <p
+                                className={`text-sm ${signedColorClass(
+                                  trend.latestDiffPct
+                                )}`}
+                              >
+                                {formatSignedPercent(trend.latestDiffPct)}
+                              </p>
+                            </div>
+                          </div>
+
+                          {series.length === 0 ? (
+                            <p className="py-6 text-center text-xs text-slate-400">
+                              このステップ・設問の月別データはまだありません。
+                            </p>
+                          ) : (
+                            <>
+                              <div className="overflow-x-auto">
+                                <svg
+                                  viewBox={`0 0 ${chartW} ${chartH}`}
+                                  className="h-auto w-full min-w-[300px]"
+                                >
+                                  {[0, 0.5, 1].map((ratio) => {
+                                    const y = pT + iH - ratio * iH;
+                                    const val = Math.round(maxRate * ratio);
+                                    return (
+                                      <g key={ratio}>
+                                        <line
+                                          x1={pL}
+                                          x2={chartW - pR}
+                                          y1={y}
+                                          y2={y}
+                                          stroke="#E6E1D6"
+                                          strokeDasharray="3 3"
+                                        />
+                                        <text
+                                          x={pL - 6}
+                                          y={y + 4}
+                                          textAnchor="end"
+                                          fontSize="10"
+                                          fill="#6B6A64"
+                                        >
+                                          {val}%
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+
+                                  <polyline
+                                    fill="none"
+                                    stroke="#244B3E"
+                                    strokeWidth="2.5"
+                                    points={polylinePts}
+                                  />
+
+                                  {series.map((pt, i) => {
+                                    const x = getPtX(i);
+                                    const y = getPtY(pt.ratePct);
+                                    return (
+                                      <g key={pt.sortKey}>
+                                        <circle
+                                          cx={x}
+                                          cy={y}
+                                          r="4"
+                                          fill="#244B3E"
+                                        />
+                                        <text
+                                          x={x}
+                                          y={y - 8}
+                                          textAnchor="middle"
+                                          fontSize="10"
+                                          fontWeight="bold"
+                                          fill={
+                                            pt.diffPct > 0
+                                              ? '#047857'
+                                              : pt.diffPct < 0
+                                                ? '#E11D48'
+                                                : '#244B3E'
+                                          }
+                                        >
+                                          {pt.ratePct}%
+                                          {pt.hasPrev
+                                            ? `(${formatSignedPercent(pt.diffPct)})`
+                                            : ''}
+                                        </text>
+                                        <text
+                                          x={x}
+                                          y={chartH - 10}
+                                          textAnchor="middle"
+                                          fontSize="10"
+                                          fill="#2B2B28"
+                                        >
+                                          {pt.month}
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+                                </svg>
+                              </div>
+
+                              {/* 月別推移（前回比＋緑色／－赤色） */}
+                              <div className="overflow-x-auto rounded-lg border">
+                                <table className="w-full text-left text-xs">
+                                  <thead className="bg-slate-50 text-[11px] text-slate-600">
+                                    <tr>
+                                      <th className="px-2.5 py-1.5">年月</th>
+                                      <th className="px-2.5 py-1.5">累計回数</th>
+                                      <th className="px-2.5 py-1.5">累計回答数</th>
+                                      <th className="px-2.5 py-1.5">割合</th>
+                                      <th className="px-2.5 py-1.5">前回比</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                                    {series.map((pt) => (
+                                      <tr key={pt.sortKey}>
+                                        <td className="px-2.5 py-1.5 font-bold">
+                                          {pt.month}
+                                        </td>
+                                        <td className="px-2.5 py-1.5">
+                                          {pt.cumulativeCycles}回
+                                        </td>
+                                        <td className="px-2.5 py-1.5 font-bold text-[#244B3E]">
+                                          {pt.cumulativeCount}件
+                                        </td>
+                                        <td className="px-2.5 py-1.5">
+                                          {pt.ratePct}%
+                                        </td>
+                                        <td
+                                          className={`px-2.5 py-1.5 ${signedColorClass(
+                                            pt.diffPct
+                                          )}`}
+                                        >
+                                          {pt.hasPrev
+                                            ? formatSignedPercent(pt.diffPct)
+                                            : '—'}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </>
+                          )}
+
+                          {/* ステップごとの詳細回答ログ */}
+                          <div className="space-y-1.5 pt-1">
+                            <p className="text-[11px] font-bold text-slate-700">
+                              ステップ詳細回答ログ（{trend.rows.length}件）
+                            </p>
+                            {trend.rows.length === 0 ? (
+                              <p className="rounded border bg-slate-50 p-2.5 text-center text-[11px] text-slate-400">
+                                詳細回答データはありません。
+                              </p>
+                            ) : (
+                              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                                {trend.rows.map((r) => {
+                                  const codes = parseCodes(r.selected_codes);
+                                  return (
+                                    <div
+                                      key={r.id}
+                                      className="rounded border bg-slate-50 p-2 text-[11px]"
+                                    >
+                                      <div className="flex items-center justify-between text-slate-500 tabular-nums">
+                                        <span>{formatYearMonth(r.created_at)}</span>
+                                        <span>{formatFullDateTime(r.created_at)}</span>
+                                      </div>
+                                      <div className="mt-1 flex flex-wrap gap-1">
+                                        {codes.map((c, idx) => (
+                                          <span
+                                            key={`${r.id}-${idx}`}
+                                            className="rounded-full bg-white border px-2 py-0.5 font-medium text-slate-800"
+                                          >
+                                            {c}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
             ) : (
               <p className="text-xs text-slate-500">
-                「全設問を表示」を押すと、STEP 1〜6のすべての設問とチェック観点を確認できます。
+                「全設問を表示」を押すと、STEP 1〜6のすべての設問と各ステップの「グラフ表示」ボタンが表示されます。
               </p>
-            )}
-
-            {/* 詳細回答データ＆月別折れ線グラフ統計パネル */}
-            {showDetailedAnswerData && (
-              <div className="mt-3 space-y-4 rounded-xl border border-[#C9D6CE] bg-[#FAF8F5] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E1D6] pb-2">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#244B3E]">
-                      詳細回答データ＆月別統計（折れ線グラフ）
-                    </h3>
-                    <p className="text-[11px] text-slate-600">
-                      6段階サイクルの1回1回の回答履歴と、年月ごとの累計推移
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="rounded-md bg-white px-2.5 py-1 font-bold text-slate-800 border tabular-nums">
-                      累計回数：{barrierDetails.length}回
-                    </span>
-                    <span className="rounded-md bg-[#244B3E] px-2.5 py-1 font-bold text-white tabular-nums">
-                      累計回答数：{analytics.totalCycleCodes}件
-                    </span>
-                  </div>
-                </div>
-
-                {/* 折れ線グラフ */}
-                <div className="rounded-lg border border-[#E6E1D6] bg-white p-3">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold text-slate-800">
-                      月別 累計推移（何年何月）
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center gap-1 text-[#244B3E] font-bold">
-                        <span className="inline-block h-2 w-2 rounded-full bg-[#244B3E]" />
-                        累計回答数
-                      </span>
-                      <span className="flex items-center gap-1 text-[#B86B43] font-bold">
-                        <span className="inline-block h-2 w-2 rounded-full bg-[#B86B43]" />
-                        累計回数
-                      </span>
-                    </div>
-                  </div>
-
-                  {!chartSvg ? (
-                    <p className="py-8 text-center text-xs text-slate-400">
-                      まだ6段階サイクルの回答データがありません。
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <svg
-                        viewBox={`0 0 ${chartSvg.width} ${chartSvg.height}`}
-                        className="h-auto w-full min-w-[320px]"
-                      >
-                        {[0, 0.5, 1].map((ratio) => {
-                          const y =
-                            chartSvg.padTop +
-                            chartSvg.innerH -
-                            ratio * chartSvg.innerH;
-                          const labelVal = Math.round(chartSvg.maxVal * ratio);
-                          return (
-                            <g key={ratio}>
-                              <line
-                                x1={chartSvg.padLeft}
-                                x2={chartSvg.width - chartSvg.padRight}
-                                y1={y}
-                                y2={y}
-                                stroke="#E6E1D6"
-                                strokeDasharray="3 3"
-                              />
-                              <text
-                                x={chartSvg.padLeft - 6}
-                                y={y + 4}
-                                textAnchor="end"
-                                fontSize="10"
-                                fill="#6B6A64"
-                              >
-                                {labelVal}
-                              </text>
-                            </g>
-                          );
-                        })}
-
-                        <polyline
-                          fill="none"
-                          stroke="#B86B43"
-                          strokeWidth="2.5"
-                          points={chartSvg.cyclePoints}
-                        />
-                        <polyline
-                          fill="none"
-                          stroke="#244B3E"
-                          strokeWidth="2.5"
-                          points={chartSvg.answerPoints}
-                        />
-
-                        {analytics.monthlySeries.map((d, i) => {
-                          const x = chartSvg.getX(i);
-                          const yCycles = chartSvg.getY(d.cumulativeCycles);
-                          const yAnswers = chartSvg.getY(d.cumulativeAnswers);
-                          return (
-                            <g key={d.sortKey}>
-                              <circle
-                                cx={x}
-                                cy={yCycles}
-                                r="4"
-                                fill="#B86B43"
-                              />
-                              <circle
-                                cx={x}
-                                cy={yAnswers}
-                                r="4"
-                                fill="#244B3E"
-                              />
-                              <text
-                                x={x}
-                                y={chartSvg.height - 12}
-                                textAnchor="middle"
-                                fontSize="10"
-                                fill="#2B2B28"
-                              >
-                                {d.month}
-                              </text>
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  )}
-                </div>
-
-                {/* 月別集計テーブル */}
-                {analytics.monthlySeries.length > 0 && (
-                  <div className="overflow-x-auto rounded-lg border border-[#E6E1D6] bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-[11px] text-slate-600">
-                        <tr>
-                          <th className="px-3 py-2">年月</th>
-                          <th className="px-3 py-2">当月回数</th>
-                          <th className="px-3 py-2">累計回数</th>
-                          <th className="px-3 py-2">累計回答数</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 tabular-nums">
-                        {analytics.monthlySeries.map((m) => (
-                          <tr key={m.sortKey}>
-                            <td className="px-3 py-2 font-bold text-slate-900">
-                              {m.month}
-                            </td>
-                            <td className="px-3 py-2">{m.cycleCount}回</td>
-                            <td className="px-3 py-2 font-bold text-[#B86B43]">
-                              {m.cumulativeCycles}回
-                            </td>
-                            <td className="px-3 py-2 font-bold text-[#244B3E]">
-                              {m.cumulativeAnswers}件
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {/* 1回1回の詳細回答データ一覧 */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-slate-800">
-                      1回1回の詳細回答ログ（{filteredDetailRows.length}件）
-                    </p>
-                    <select
-                      value={detailStageFilter}
-                      onChange={(e) =>
-                        setDetailStageFilter(
-                          e.target.value === 'all'
-                            ? 'all'
-                            : Number(e.target.value)
-                        )
-                      }
-                      className="rounded-lg border bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
-                    >
-                      <option value="all">すべてのSTEP</option>
-                      {[1, 2, 3, 4, 5, 6].map((st) => (
-                        <option key={st} value={st}>
-                          {STAGE_META[st].title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {filteredDetailRows.length === 0 ? (
-                    <p className="rounded-lg border bg-white p-3 text-center text-xs text-slate-400">
-                      該当する詳細回答データはまだありません。
-                    </p>
-                  ) : (
-                    <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                      {filteredDetailRows.map((row, idx) => {
-                        const codes = parseCodes(row.selected_codes);
-                        return (
-                          <div
-                            key={row.id}
-                            className="rounded-lg border border-[#E6E1D6] bg-white p-3 text-xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="font-bold text-[#244B3E]">
-                                #{filteredDetailRows.length - idx} ｜{' '}
-                                {STAGE_META[row.stage_number]?.title ||
-                                  `STEP ${row.stage_number}`}
-                              </span>
-                              <span className="text-[11px] text-slate-500 tabular-nums">
-                                {formatFullDateTime(row.created_at)}
-                              </span>
-                            </div>
-                            {row.barrier_category && (
-                              <p className="mt-1 text-[11px] text-slate-600">
-                                カテゴリ：{row.barrier_category}
-                              </p>
-                            )}
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {codes.length > 0 ? (
-                                codes.map((code, cIdx) => (
-                                  <span
-                                    key={`${row.id}-${cIdx}`}
-                                    className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-medium text-[#244B3E]"
-                                  >
-                                    {code}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="text-[11px] text-slate-400">
-                                  選択内容なし
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
             )}
           </section>
 
-          {/* 7. 好きなメニュー投票ランキング */}
+          {/* 8. 好きなメニュー投票ランキング */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
               好きなメニュー投票ランキング
