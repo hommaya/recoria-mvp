@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import AuthGuard from '@/components/AuthGuard';
 import ShopQuizEditor from '@/components/ShopQuizEditor';
+import {
+  fetchShopHygieneEvaluation,
+  type ShopHygieneSummary,
+} from '@/lib/hygieneEvaluations';
 
 type Shop = {
   id: string;
@@ -60,6 +64,8 @@ export default function ShopDashboardPage() {
   const [shops, setShops] = useState<Shop[]>([]);
   const [selectedShopId, setSelectedShopId] = useState<string>('');
   const [stats, setStats] = useState<ShopStats | null>(null);
+  const [hygieneSummary, setHygieneSummary] =
+    useState<ShopHygieneSummary | null>(null);
   const [requestsMap, setRequestsMap] = useState<Record<string, ConsultationRequest>>({});
   const [shopChats, setShopChats] = useState<ChatMessage[]>([]);
   const [activeRequestId, setActiveRequestId] = useState<string>('');
@@ -85,6 +91,10 @@ export default function ShopDashboardPage() {
 
   const loadShopData = async (shopId: string) => {
     if (!shopId) return;
+
+    // 0. 運営公式スコア＆業者チェック状況
+    const hygiene = await fetchShopHygieneEvaluation(shopId);
+    setHygieneSummary(hygiene);
 
     // 1. 自店舗の未入店理由統計
     const { data: statsData } = await supabase
@@ -161,7 +171,6 @@ export default function ShopDashboardPage() {
         body: replyBody.trim(),
       });
 
-      // 初回返信時にライト相談のCPL課金を確定（billable）へ更新
       await supabase
         .from('cpl_billing_logs')
         .update({ billing_status: 'billable' })
@@ -210,6 +219,12 @@ export default function ShopDashboardPage() {
             </div>
             <div className="flex items-center gap-1.5">
               <Link
+                href="/owner/hygiene"
+                className="rounded-md border border-[#244B3E] bg-[#EDF2EF] px-2.5 py-1.5 text-[11px] font-bold text-[#244B3E] transition-colors hover:bg-[#dce7e0]"
+              >
+                衛生スコア管理
+              </Link>
+              <Link
                 href="/admin/billing"
                 className="rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
               >
@@ -254,6 +269,36 @@ export default function ShopDashboardPage() {
             </select>
           </div>
         </header>
+
+        {/* 運営公式スコア＆業者チェック状況バー */}
+        <section className="px-4 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#244B3E]/25 bg-white px-4 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white">
+                運営公式スコア
+              </span>
+              <span className="text-base font-black text-[#244B3E] tabular-nums">
+                {typeof hygieneSummary?.adminScore === 'number'
+                  ? `${hygieneSummary.adminScore}点`
+                  : '未採点'}
+              </span>
+              {hygieneSummary?.isVendorChecked && (
+                <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                  ✓ 業者チェック済み
+                  {typeof hygieneSummary.vendorScore === 'number'
+                    ? `（${hygieneSummary.vendorScore}点）`
+                    : ''}
+                </span>
+              )}
+            </div>
+            <Link
+              href="/owner/hygiene"
+              className="text-[11px] font-bold text-[#244B3E] underline"
+            >
+              衛生詳細・採点へ →
+            </Link>
+          </div>
+        </section>
 
         {/* サマリーカード */}
         <section className="grid grid-cols-3 gap-2.5 p-4">
@@ -463,7 +508,6 @@ export default function ShopDashboardPage() {
               </div>
             </div>
 
-            {/* 全体分析（クイズ認知度レポート含む）への導線 */}
             <Link
               href="/admin/insights"
               className="flex items-center justify-between rounded-xl border border-[#E6E1D6] bg-white px-4 py-3 text-xs font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
@@ -516,7 +560,6 @@ export default function ShopDashboardPage() {
               })
             )}
 
-            {/* 全体CPL管理への導線 */}
             <Link
               href="/admin/billing"
               className="mt-1 flex items-center justify-between rounded-xl border border-[#E6E1D6] bg-white px-4 py-3 text-xs font-bold text-[#244B3E] transition-colors hover:border-[#244B3E] hover:bg-[#EDF2EF]"
