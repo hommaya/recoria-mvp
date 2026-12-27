@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { getCitiesByRegion, getStationsByCity } from '@/lib/areas';
+import {
+  fetchHygieneEvaluationsByShopIds,
+  type ShopHygieneSummary,
+} from '@/lib/hygieneEvaluations';
 
 type OwnerStory = {
   owner_nickname: string | null;
@@ -81,10 +85,14 @@ function ShopSearchContent() {
     openParam === 'story' || openParam === 'menu' ? openParam : 'all';
 
   const [shops, setShops] = useState<ShopWithDetails[]>([]);
+  const [hygieneMap, setHygieneMap] = useState<
+    Record<string, ShopHygieneSummary>
+  >({});
   const [loading, setLoading] = useState(true);
   const [regionFilter] = useState<string>('katsunan');
   const [cityFilter, setCityFilter] = useState<string>('すべて');
   const [stationFilter, setStationFilter] = useState<string>('すべて');
+  const [vendorCheckedOnly, setVendorCheckedOnly] = useState<boolean>(false);
   const [keyword, setKeyword] = useState<string>('');
   const [openShopId, setOpenShopId] = useState<string | null>(focusShopId);
   const [detailModes, setDetailModes] = useState<Record<string, DetailSectionMode>>(
@@ -217,6 +225,15 @@ function ShopSearchContent() {
         };
       });
 
+      if (merged.length > 0) {
+        const summaries = await fetchHygieneEvaluationsByShopIds(
+          merged.map((m) => m.id)
+        );
+        setHygieneMap(summaries);
+      } else {
+        setHygieneMap({});
+      }
+
       if (focusShopId) {
         merged.sort((a, b) => {
           if (a.id === focusShopId) return -1;
@@ -303,6 +320,10 @@ function ShopSearchContent() {
 
   const filteredShops = useMemo(() => {
     return shops.filter((shop) => {
+      if (vendorCheckedOnly && !hygieneMap[shop.id]?.isVendorChecked) {
+        return false;
+      }
+
       const matchCity =
         cityFilter === 'すべて' ||
         shop.city === cityFilter ||
@@ -345,7 +366,7 @@ function ShopSearchContent() {
 
       return matchCity && matchStation && textTarget.includes(q);
     });
-  }, [shops, cityFilter, stationFilter, keyword]);
+  }, [shops, hygieneMap, vendorCheckedOnly, cityFilter, stationFilter, keyword]);
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 pb-24">
@@ -362,7 +383,7 @@ function ShopSearchContent() {
           店舗検索・推し店主ストーリー
         </h1>
         <p className="text-sm text-slate-600">
-          葛南エリアの市区・最寄り駅からお店を検索し、基本情報・料理＆ドリンク・店長ストーリーをチェックできます。
+          葛南エリアの市区・最寄り駅からお店を検索し、運営公式スコアや提携業者チェック済み、料理＆ドリンク・店長ストーリーをチェックできます。
         </p>
       </header>
 
@@ -426,6 +447,19 @@ function ShopSearchContent() {
             </div>
           </div>
         )}
+
+        {/* 3. 業者チェック済み絞り込み */}
+        <div className="flex items-center justify-between border-t pt-3 text-xs">
+          <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
+            <input
+              type="checkbox"
+              checked={vendorCheckedOnly}
+              onChange={(e) => setVendorCheckedOnly(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            <span>提携業者チェック済み店舗のみ表示</span>
+          </label>
+        </div>
       </div>
 
       {/* 店舗一覧 */}
@@ -438,6 +472,7 @@ function ShopSearchContent() {
       ) : (
         <div className="space-y-5">
           {filteredShops.map((shop) => {
+            const h = hygieneMap[shop.id];
             const st = shop.story;
             const mg = shop.menuGuide;
             const foodList = shop.menuItems.filter((m) => m.menu_type === 'food');
@@ -502,6 +537,14 @@ function ShopSearchContent() {
                       </h2>
                     </div>
                     <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {h?.isVendorChecked && (
+                        <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                          ✓ 業者チェック済み
+                          {typeof h.vendorScore === 'number'
+                            ? `（${h.vendorScore}点）`
+                            : ''}
+                        </span>
+                      )}
                       {isFromQuiz && (
                         <span className="rounded-full bg-emerald-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
                           クイズの対象店舗
@@ -517,6 +560,32 @@ function ShopSearchContent() {
                           店長ストーリーあり
                         </span>
                       )}
+                    </div>
+                  </div>
+
+                  {/* 運営公式スコア＆業者チェック状況バー */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#244B3E]/20 bg-[#EDF2EF]/70 px-3 py-2 text-xs">
+                    <div>
+                      <span className="font-extrabold text-[#244B3E]">
+                        RECORIA 運営公式スコア：
+                      </span>
+                      <span className="text-sm font-black text-[#244B3E] tabular-nums">
+                        {typeof h?.adminScore === 'number'
+                          ? `${h.adminScore}点`
+                          : '未採点'}
+                      </span>
+                      {h?.adminInspectedAt && (
+                        <span className="ml-2 text-[10px] text-slate-500">
+                          （点検日：
+                          {new Date(h.adminInspectedAt).toLocaleDateString('ja-JP')}
+                          ）
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-bold text-amber-900">
+                      {h?.isVendorChecked
+                        ? `✓ 業者チェック済み${h.vendorName ? `（${h.vendorName}）` : ''}`
+                        : '業者チェック未実施'}
                     </div>
                   </div>
 
@@ -581,7 +650,6 @@ function ShopSearchContent() {
 
                       {isOpen && (
                         <div className="space-y-4 pt-2">
-                          {/* 表示モード切替バー */}
                           <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1.5 text-[11px] font-bold">
                             <button
                               type="button"
@@ -618,7 +686,6 @@ function ShopSearchContent() {
                             </button>
                           </div>
 
-                          {/* 推しメニュー＆メニュー攻略 */}
                           {showMenuSection && (
                             <div
                               id={`menu-section-${shop.id}`}
@@ -799,7 +866,6 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {/* 店長の細かすぎるこだわり・ストーリー */}
                           {showStorySection && hasStory && st && (
                             <div
                               id={`story-section-${shop.id}`}
@@ -858,7 +924,6 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {/* 閲覧 → クーポン・クイズ再挑戦への「次の一手」導線 */}
                           <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
                             <Link
                               href={`/coupons?shopId=${shop.id}`}
