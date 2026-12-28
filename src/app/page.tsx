@@ -11,6 +11,11 @@ import {
   getUserKey,
   trackQuizEvent,
 } from "@/lib/analytics";
+import {
+  fetchHygieneEvaluationsByShopIds,
+  type ShopHygieneSummary,
+} from "@/lib/hygieneEvaluations";
+import QuizBarrierSurvey from "@/components/QuizBarrierSurvey";
 import QuizPostSurveyFlow from "@/components/QuizPostSurveyFlow";
 import type { AwarenessStatus, BarrierKey, Shop, ShopStats } from "@/types/recoria";
 
@@ -237,6 +242,7 @@ const QUESTION_CHIPS = [
 export default function VoteAndQuizPage() {
   const [shops, setShops] = useState<Shop[]>([]);
   const [statsMap, setStatsMap] = useState<Record<string, ShopStats>>({});
+  const [hygieneMap, setHygieneMap] = useState<Record<string, ShopHygieneSummary>>({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(true);
 
@@ -249,7 +255,7 @@ export default function VoteAndQuizPage() {
   const [quizOutcome, setQuizOutcome] = useState<QuizOutcome>(null);
   const [revealStarted, setRevealStarted] = useState(false);
 
-  // 詳細アンケート表示切替（QuizPostSurveyFlowで1タップ完了したらデフォルト非表示で3大導線に集中）
+  // 詳細アンケート表示切替（QuizBarrierSurvey / QuizPostSurveyFlowで1タップ完了したら任意展開）
   const [showDetailedSurvey, setShowDetailedSurvey] = useState(false);
 
   // 6段階ループ進行度（1→2→3→4→5→6→1と循環し、何周目かも管理）
@@ -302,7 +308,16 @@ export default function VoteAndQuizPage() {
 
       const { data: statsData } = await supabase.from("shop_stats").select("*");
 
-      if (shopData) setShops(shopData as Shop[]);
+      if (shopData) {
+        const list = shopData as Shop[];
+        setShops(list);
+        if (list.length > 0) {
+          const summaries = await fetchHygieneEvaluationsByShopIds(
+            list.map((s) => s.id)
+          );
+          setHygieneMap(summaries);
+        }
+      }
       if (statsData) {
         const map: Record<string, ShopStats> = {};
         (statsData as ShopStats[]).forEach((row) => {
@@ -329,6 +344,7 @@ export default function VoteAndQuizPage() {
   const currentShop = shops[currentIndex];
   const currentShopId = currentShop?.id ?? "";
   const currentStats = currentShop ? statsMap[currentShop.id] : undefined;
+  const currentHygiene = currentShop ? hygieneMap[currentShop.id] : undefined;
   const currentGenre = normalizeGenre(currentShop?.category);
   const isRevealed = quizPhase === "revealed";
 
@@ -758,15 +774,29 @@ export default function VoteAndQuizPage() {
             )}
           </div>
 
-          {/* 回答後：グラデーション正解リビール＆豆知識 */}
+          {/* 回答後：グラデーション正解リビール＆運営公式スコア＆豆知識 */}
           {isRevealed ? (
             <div
               ref={triviaBoxRef}
               className="bg-gradient-to-r from-[#244B3E] via-[#2F6150] to-[#B86B43] p-4 text-white transition-all duration-700"
             >
-              <p className="text-[11px] font-medium tracking-wider text-white/90">
-                {revealHeading}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-medium tracking-wider text-white/90">
+                  {revealHeading}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {typeof currentHygiene?.adminScore === "number" && (
+                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                      運営公式スコア {currentHygiene.adminScore}点
+                    </span>
+                  )}
+                  {currentHygiene?.isVendorChecked && (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                      ✓ 業者チェック済み
+                    </span>
+                  )}
+                </div>
+              </div>
               <h2 className="mt-1 text-xl font-bold tracking-wide text-white">
                 {currentShop.name}
               </h2>
@@ -842,9 +872,14 @@ export default function VoteAndQuizPage() {
           )}
         </section>
 
-        {/* クイズ回答直後：1タップアンケート＆「①次のクイズへ / ②店長の細かすぎるこだわり / ③地元民の推しメニュー」 */}
+        {/* クイズ回答直後：1タップ未入店アンケート（即時グラフ表示）＆3大導線 */}
         {isRevealed && !submitted && (
           <div className="space-y-3">
+            <QuizBarrierSurvey
+              shopId={currentShop.id}
+              shopName={currentShop.name}
+            />
+
             <QuizPostSurveyFlow
               shopId={currentShop.id}
               shopName={currentShop.name}
