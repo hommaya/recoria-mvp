@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -12,10 +12,12 @@ import {
 
 type OwnerStory = {
   owner_nickname: string | null;
+  owner_avatar_url: string | null;
   obsessive_detail: string | null;
   hobby: string | null;
   founding_episode: string | null;
   failure_story: string | null;
+  proactive_voice_note: string | null;
   unlucky_menu_comment: string | null;
   is_published: boolean;
 };
@@ -76,6 +78,94 @@ function getOrCreateMenuVoterKey(): string {
   return key;
 }
 
+/**
+ * スクロールで画面に入ると、店長の丸い顔写真付き小人がピョコッと飛び出すカード
+ */
+function OwnerFairyCard({
+  label,
+  text,
+  ownerName,
+  ownerFaceUrl,
+  side = 'left',
+  themeClass,
+}: {
+  label: string;
+  text: string;
+  ownerName: string;
+  ownerFaceUrl: string | null;
+  side?: 'left' | 'right';
+  themeClass: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisible(true);
+        }
+      },
+      { threshold: 0.2 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const isRight = side === 'right';
+
+  return (
+    <div
+      ref={ref}
+      className={`flex items-end gap-2.5 transition-all duration-700 ease-out ${
+        isRight ? 'flex-row-reverse' : 'flex-row'
+      } ${visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}
+    >
+      {/* 飛び出す店長アバター（小人） */}
+      <div
+        className={`flex shrink-0 flex-col items-center transition-all duration-500 delay-100 ${
+          visible
+            ? 'scale-100 translate-x-0 opacity-100'
+            : isRight
+              ? 'scale-75 translate-x-4 opacity-0'
+              : 'scale-75 -translate-x-4 opacity-0'
+        }`}
+      >
+        <div className="relative h-14 w-14 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white shadow-md">
+          {ownerFaceUrl ? (
+            <img
+              src={ownerFaceUrl}
+              alt={ownerName}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-amber-50 text-2xl">
+              👨‍🍳
+            </div>
+          )}
+        </div>
+        <span className="mt-1 max-w-[68px] truncate rounded-full bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 shadow-xs border border-slate-200">
+          {ownerName}
+        </span>
+      </div>
+
+      {/* 吹き出しカード */}
+      <div
+        className={`relative flex-1 rounded-2xl border p-3 text-xs shadow-xs transition-all duration-500 delay-150 ${themeClass} ${
+          isRight ? 'rounded-br-sm' : 'rounded-bl-sm'
+        }`}
+      >
+        <span className="font-bold">{label}</span>
+        <p className="mt-1 whitespace-pre-line leading-relaxed">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 function ShopSearchContent() {
   const searchParams = useSearchParams();
   const focusShopId = searchParams.get('shopId');
@@ -95,9 +185,9 @@ function ShopSearchContent() {
   const [vendorCheckedOnly, setVendorCheckedOnly] = useState<boolean>(false);
   const [keyword, setKeyword] = useState<string>('');
   const [openShopId, setOpenShopId] = useState<string | null>(focusShopId);
-  const [detailModes, setDetailModes] = useState<Record<string, DetailSectionMode>>(
-    {}
-  );
+  const [detailModes, setDetailModes] = useState<
+    Record<string, DetailSectionMode>
+  >({});
   const [votedMenuIds, setVotedMenuIds] = useState<Record<string, boolean>>({});
   const [votingMenuId, setVotingMenuId] = useState<string | null>(null);
 
@@ -142,10 +232,12 @@ function ShopSearchContent() {
       (storyData ?? []).forEach((st: any) => {
         storyMap.set(st.shop_id, {
           owner_nickname: st.owner_nickname ?? null,
+          owner_avatar_url: st.owner_avatar_url ?? null,
           obsessive_detail: st.obsessive_detail ?? null,
           hobby: st.hobby ?? null,
           founding_episode: st.founding_episode ?? null,
           failure_story: st.failure_story ?? null,
+          proactive_voice_note: st.proactive_voice_note ?? null,
           unlucky_menu_comment: st.unlucky_menu_comment ?? null,
           is_published: Boolean(st.is_published),
         });
@@ -353,6 +445,7 @@ function ShopSearchContent() {
         shop.story?.hobby,
         shop.story?.founding_episode,
         shop.story?.failure_story,
+        shop.story?.proactive_voice_note,
         shop.story?.unlucky_menu_comment,
         shop.menuGuide?.must_try_menu,
         shop.menuGuide?.hidden_ace_menu,
@@ -484,6 +577,7 @@ function ShopSearchContent() {
                   st.hobby ||
                   st.founding_episode ||
                   st.failure_story ||
+                  st.proactive_voice_note ||
                   st.unlucky_menu_comment)
             );
             const hasMenuGuide = Boolean(
@@ -507,6 +601,61 @@ function ShopSearchContent() {
             const areaSummary = [shop.city || shop.area, shop.station]
               .filter(Boolean)
               .join(' ｜ ');
+            const ownerDisplayName = st?.owner_nickname || '店長';
+
+            const storyCards = st
+              ? [
+                  st.obsessive_detail
+                    ? {
+                        key: 'obsessive',
+                        label: '🔬 細かすぎるこだわり：',
+                        text: st.obsessive_detail,
+                        themeClass: 'border-amber-200 bg-amber-50 text-amber-950',
+                      }
+                    : null,
+                  st.hobby
+                    ? {
+                        key: 'hobby',
+                        label: '🎮 趣味・プライベート：',
+                        text: st.hobby,
+                        themeClass: 'border-sky-200 bg-sky-50 text-sky-950',
+                      }
+                    : null,
+                  st.founding_episode
+                    ? {
+                        key: 'founding',
+                        label: '🔥 創業エピソード：',
+                        text: st.founding_episode,
+                        themeClass: 'border-orange-200 bg-orange-50 text-orange-950',
+                      }
+                    : null,
+                  st.failure_story
+                    ? {
+                        key: 'failure',
+                        label: '😅 笑える失敗談・裏話：',
+                        text: st.failure_story,
+                        themeClass: 'border-rose-200 bg-rose-50 text-rose-950',
+                      }
+                    : null,
+                  st.proactive_voice_note
+                    ? {
+                        key: 'proactive',
+                        label: '💬 初来店の方への先回り回答：',
+                        text: st.proactive_voice_note,
+                        themeClass:
+                          'border-emerald-200 bg-emerald-50 text-emerald-950',
+                      }
+                    : null,
+                  st.unlucky_menu_comment
+                    ? {
+                        key: 'unlucky',
+                        label: '😢 不遇の逸品への嘆き：',
+                        text: st.unlucky_menu_comment,
+                        themeClass: 'border-slate-200 bg-slate-50 text-slate-800',
+                      }
+                    : null,
+                ].filter((item): item is NonNullable<typeof item> => Boolean(item))
+              : [];
 
             return (
               <article
@@ -638,14 +787,12 @@ function ShopSearchContent() {
                     <div className="space-y-2.5 pt-1">
                       <button
                         type="button"
-                        onClick={() =>
-                          setOpenShopId(isOpen ? null : shop.id)
-                        }
+                        onClick={() => setOpenShopId(isOpen ? null : shop.id)}
                         className="w-full rounded-lg bg-emerald-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
                       >
                         {isOpen
                           ? '▲ メニュー・店長ストーリーを閉じる'
-                          : `▼ メニュー（好き投票）・${st?.owner_nickname || '店長'}のストーリーを見る`}
+                          : `▼ メニュー（好き投票）・${ownerDisplayName}のストーリーを見る`}
                       </button>
 
                       {isOpen && (
@@ -709,7 +856,9 @@ function ShopSearchContent() {
                                       </p>
                                       <div className="space-y-1.5">
                                         {foodList.map((item) => {
-                                          const voted = Boolean(votedMenuIds[item.id]);
+                                          const voted = Boolean(
+                                            votedMenuIds[item.id]
+                                          );
                                           return (
                                             <div
                                               key={item.id}
@@ -733,10 +882,14 @@ function ShopSearchContent() {
                                               <button
                                                 type="button"
                                                 disabled={
-                                                  voted || votingMenuId === item.id
+                                                  voted ||
+                                                  votingMenuId === item.id
                                                 }
                                                 onClick={() =>
-                                                  void handleVoteMenu(shop.id, item.id)
+                                                  void handleVoteMenu(
+                                                    shop.id,
+                                                    item.id
+                                                  )
                                                 }
                                                 className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                                                   voted
@@ -763,7 +916,9 @@ function ShopSearchContent() {
                                       </p>
                                       <div className="space-y-1.5">
                                         {drinkList.map((item) => {
-                                          const voted = Boolean(votedMenuIds[item.id]);
+                                          const voted = Boolean(
+                                            votedMenuIds[item.id]
+                                          );
                                           return (
                                             <div
                                               key={item.id}
@@ -787,10 +942,14 @@ function ShopSearchContent() {
                                               <button
                                                 type="button"
                                                 disabled={
-                                                  voted || votingMenuId === item.id
+                                                  voted ||
+                                                  votingMenuId === item.id
                                                 }
                                                 onClick={() =>
-                                                  void handleVoteMenu(shop.id, item.id)
+                                                  void handleVoteMenu(
+                                                    shop.id,
+                                                    item.id
+                                                  )
                                                 }
                                                 className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                                                   voted
@@ -866,61 +1025,23 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {showStorySection && hasStory && st && (
+                          {/* スクロールで店長の顔付き小人が左右から交互に飛び出すストーリー欄 */}
+                          {showStorySection && storyCards.length > 0 && st && (
                             <div
                               id={`story-section-${shop.id}`}
-                              className="space-y-2"
+                              className="space-y-3 pt-1"
                             >
-                              {st.obsessive_detail && (
-                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                                  <span className="font-bold">
-                                    🔬 細かすぎるこだわり：
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                    {st.obsessive_detail}
-                                  </p>
-                                </div>
-                              )}
-                              {st.hobby && (
-                                <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
-                                  <span className="font-bold">
-                                    🎮 趣味・プライベート：
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                    {st.hobby}
-                                  </p>
-                                </div>
-                              )}
-                              {st.founding_episode && (
-                                <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-950">
-                                  <span className="font-bold">
-                                    🔥 創業エピソード：
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                    {st.founding_episode}
-                                  </p>
-                                </div>
-                              )}
-                              {st.failure_story && (
-                                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950">
-                                  <span className="font-bold">
-                                    😅 笑える失敗談・裏話：
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                    {st.failure_story}
-                                  </p>
-                                </div>
-                              )}
-                              {st.unlucky_menu_comment && (
-                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800">
-                                  <span className="font-bold">
-                                    😢 不遇の逸品への嘆き：
-                                  </span>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed">
-                                    {st.unlucky_menu_comment}
-                                  </p>
-                                </div>
-                              )}
+                              {storyCards.map((card, idx) => (
+                                <OwnerFairyCard
+                                  key={`${shop.id}-${card.key}`}
+                                  label={card.label}
+                                  text={card.text}
+                                  ownerName={ownerDisplayName}
+                                  ownerFaceUrl={st.owner_avatar_url}
+                                  side={idx % 2 === 0 ? 'left' : 'right'}
+                                  themeClass={card.themeClass}
+                                />
+                              ))}
                             </div>
                           )}
 
