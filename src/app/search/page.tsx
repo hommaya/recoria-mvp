@@ -9,10 +9,13 @@ import {
   fetchHygieneEvaluationsByShopIds,
   type ShopHygieneSummary,
 } from '@/lib/hygieneEvaluations';
+import type { CharacterPose, CharacterSettingsMap } from '@/lib/character';
+import { OwnerCharacterSvg } from '@/components/OwnerCharacterSvg';
 
 type OwnerStory = {
   owner_nickname: string | null;
   owner_avatar_url: string | null;
+  character_settings: CharacterSettingsMap;
   obsessive_detail: string | null;
   hobby: string | null;
   founding_episode: string | null;
@@ -91,24 +94,21 @@ function getOrCreateMenuVoterKey(): string {
   return key;
 }
 
-/**
- * スクロールで該当箇所に入ると画面外（左）から飛び出してくる飛び出し君キャラクター
- * （各ページ・各タブにつき1体のみ配置）
- */
 function TobidashiOwnerBanner({
   ownerName,
   ownerFaceUrl,
+  pose = 'stand',
   leadText,
   tabKey,
 }: {
   ownerName: string;
   ownerFaceUrl: string | null;
+  pose?: CharacterPose;
   leadText: string;
   tabKey: string;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
-  const clipId = React.useId().replace(/:/g, '');
 
   useEffect(() => {
     setVisible(false);
@@ -125,7 +125,6 @@ function TobidashiOwnerBanner({
     );
 
     observer.observe(el);
-    // すでに画面内にある場合は確実に表示する
     const fallback = setTimeout(() => setVisible(true), 120);
 
     return () => {
@@ -139,7 +138,6 @@ function TobidashiOwnerBanner({
       ref={ref}
       className="relative flex items-center gap-4 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
     >
-      {/* 画面外（左）から飛び出すキャラクター */}
       <div
         className={`flex shrink-0 flex-col items-center transition-all duration-700 ease-out ${
           visible
@@ -147,117 +145,19 @@ function TobidashiOwnerBanner({
             : '-translate-x-28 -rotate-12 opacity-0'
         }`}
       >
-        <div className="relative h-20 w-16 select-none">
-          <svg
-            viewBox="0 0 120 145"
-            className="h-full w-full overflow-visible"
-            aria-label={`${ownerName}のキャラクター`}
-          >
-            {/* 体・手足（落ち着いた単色トーン） */}
-            <g>
-              <path
-                d="M 38 74 L 14 54"
-                stroke="#CBD5E1"
-                strokeWidth="9"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 82 74 L 104 94"
-                stroke="#CBD5E1"
-                strokeWidth="9"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 48 106 L 38 134"
-                stroke="#334155"
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 72 106 L 84 134"
-                stroke="#334155"
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-              <ellipse cx="35" cy="137" rx="10" ry="5" fill="#1E293B" />
-              <ellipse cx="87" cy="137" rx="10" ry="5" fill="#1E293B" />
-              {/* 白シャツ胴体 */}
-              <rect
-                x="40"
-                y="68"
-                width="40"
-                height="42"
-                rx="10"
-                fill="#FFFFFF"
-                stroke="#334155"
-                strokeWidth="2.5"
-              />
-              {/* シンプルなベスト（ブランド深緑） */}
-              <path
-                d="M 40 68 L 52 68 L 52 108 L 40 108 Z M 68 68 L 80 68 L 80 108 L 68 108 Z M 40 68 L 80 68 L 80 78 L 40 78 Z"
-                fill="#244B3E"
-                stroke="#334155"
-                strokeWidth="2"
-              />
-            </g>
-
-            {/* 頭（顔写真があれば入れ替え） */}
-            <defs>
-              <clipPath id={clipId}>
-                <circle cx="60" cy="38" r="27" />
-              </clipPath>
-            </defs>
-
-            <circle
-              cx="60"
-              cy="38"
-              r="28"
-              fill="#F1F5F9"
-              stroke="#334155"
-              strokeWidth="3"
-            />
-
-            {ownerFaceUrl ? (
-              <g clipPath={`url(#${clipId})`}>
-                <image
-                  href={ownerFaceUrl}
-                  x="32"
-                  y="10"
-                  width="56"
-                  height="56"
-                  preserveAspectRatio="xMidYMid slice"
-                />
-              </g>
-            ) : (
-              <g>
-                <circle cx="50" cy="35" r="3.5" fill="#334155" />
-                <circle cx="70" cy="35" r="3.5" fill="#334155" />
-                <path
-                  d="M 50 46 Q 60 53 70 46"
-                  fill="none"
-                  stroke="#334155"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              </g>
-            )}
-
-            <circle
-              cx="60"
-              cy="38"
-              r="27"
-              fill="none"
-              stroke="#334155"
-              strokeWidth="2"
-            />
-          </svg>
+        <div className="relative h-24 w-20 select-none flex items-center justify-center">
+          <OwnerCharacterSvg
+            pose={pose}
+            avatarUrl={ownerFaceUrl}
+            sizeClass="h-24 w-20"
+            label={`${ownerName}のキャラクター`}
+          />
         </div>
         <span className="max-w-[84px] truncate text-[10px] font-bold text-slate-700">
           {ownerName}
         </span>
       </div>
 
-      {/* 右側のガイドメッセージ（配列は常に一定・左揃え） */}
       <div
         className={`min-w-0 flex-1 transition-all duration-700 delay-150 ${
           visible ? 'translate-x-0 opacity-100' : 'translate-x-4 opacity-0'
@@ -340,6 +240,8 @@ function ShopSearchContent() {
         storyMap.set(st.shop_id, {
           owner_nickname: st.owner_nickname ?? null,
           owner_avatar_url: st.owner_avatar_url ?? null,
+          character_settings: (st.character_settings ??
+            {}) as CharacterSettingsMap,
           obsessive_detail: st.obsessive_detail ?? null,
           hobby: st.hobby ?? null,
           founding_episode: st.founding_episode ?? null,
@@ -572,7 +474,7 @@ function ShopSearchContent() {
         </p>
       </header>
 
-      {/* 検索・絞り込み（シンプル単色） */}
+      {/* 検索・絞り込み */}
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <input
           type="text"
@@ -765,7 +667,6 @@ function ShopSearchContent() {
                     </div>
                   </div>
 
-                  {/* 開閉ボタン */}
                   <button
                     type="button"
                     onClick={() => setOpenShopId(isOpen ? null : shop.id)}
@@ -778,7 +679,6 @@ function ShopSearchContent() {
 
                   {isOpen && (
                     <div className="space-y-4">
-                      {/* 5タブ（「すべて表示」を廃止） */}
                       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2.5">
                         {TAB_ITEMS.map((tab) => {
                           const active = currentTab === tab.key;
@@ -889,23 +789,39 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 2. 店主のこだわり（キャラクター1体のみ） */}
+                      {/* 2. 店主のこだわり（引きつけ強化版） */}
                       {currentTab === 'commitment' && (
-                        <div className="space-y-3">
+                        <div className="space-y-4">
                           <TobidashiOwnerBanner
                             tabKey={`${shop.id}-commitment`}
                             ownerName={ownerDisplayName}
-                            ownerFaceUrl={st?.owner_avatar_url ?? null}
+                            pose={
+                              st?.character_settings?.commitment?.pose ??
+                              'arms_crossed'
+                            }
+                            ownerFaceUrl={
+                              st?.character_settings?.commitment?.avatar_url ||
+                              st?.owner_avatar_url ||
+                              null
+                            }
                             leadText="お店のこだわりや、初めての方が気になるポイントをまとめました。"
                           />
                           {commitmentRows.length > 0 ? (
-                            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-                              {commitmentRows.map((row) => (
-                                <div key={row.label} className="p-3.5 text-xs">
-                                  <p className="font-bold text-slate-900">
-                                    {row.label}
-                                  </p>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
+                            <div className="space-y-3">
+                              {commitmentRows.map((row, idx) => (
+                                <div
+                                  key={row.label}
+                                  className="rounded-xl border border-slate-200 border-l-4 border-l-[#244B3E] bg-white p-5 shadow-sm"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                                      {String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
+                                      {row.label}
+                                    </h3>
+                                  </div>
+                                  <p className="mt-2.5 whitespace-pre-line text-sm leading-7 text-slate-800">
                                     {row.text}
                                   </p>
                                 </div>
@@ -919,23 +835,38 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 3. 開店エピソード（キャラクター1体のみ） */}
+                      {/* 3. 開店エピソード（引きつけ強化版） */}
                       {currentTab === 'episode' && (
-                        <div className="space-y-3">
+                        <div className="space-y-4">
                           <TobidashiOwnerBanner
                             tabKey={`${shop.id}-episode`}
                             ownerName={ownerDisplayName}
-                            ownerFaceUrl={st?.owner_avatar_url ?? null}
+                            pose={
+                              st?.character_settings?.episode?.pose ?? 'bow'
+                            }
+                            ownerFaceUrl={
+                              st?.character_settings?.episode?.avatar_url ||
+                              st?.owner_avatar_url ||
+                              null
+                            }
                             leadText="お店を始めたきっかけや、ここだけの裏話をご紹介します。"
                           />
                           {episodeRows.length > 0 ? (
-                            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-                              {episodeRows.map((row) => (
-                                <div key={row.label} className="p-3.5 text-xs">
-                                  <p className="font-bold text-slate-900">
-                                    {row.label}
-                                  </p>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
+                            <div className="space-y-3">
+                              {episodeRows.map((row, idx) => (
+                                <div
+                                  key={row.label}
+                                  className="rounded-xl border border-slate-200 border-l-4 border-l-[#244B3E] bg-white p-5 shadow-sm"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                                      STORY {String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
+                                      {row.label}
+                                    </h3>
+                                  </div>
+                                  <p className="mt-2.5 whitespace-pre-line text-sm leading-7 text-slate-800">
                                     {row.text}
                                   </p>
                                 </div>
@@ -949,43 +880,164 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 4. 地元民おすすめメニュー（キャラクター1体のみ） */}
-                      {currentTab === 'recommend' && (
-                        <div className="space-y-3">
-                          <TobidashiOwnerBanner
-                            tabKey={`${shop.id}-recommend`}
-                            ownerName={ownerDisplayName}
-                            ownerFaceUrl={st?.owner_avatar_url ?? null}
-                            leadText="常連さんがよく頼む定番や、おすすめの楽しみ方です。"
-                          />
-                          {recommendRows.length > 0 ? (
-                            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-                              {recommendRows.map((row) => (
-                                <div key={row.label} className="p-3.5 text-xs">
-                                  <p className="font-bold text-slate-900">
-                                    {row.label}
-                                  </p>
-                                  <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
-                                    {row.text}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                              地元民おすすめメニューはまだ登録されていません。
-                            </p>
-                          )}
-                        </div>
-                      )}
+                      {/* 4. 地元民おすすめメニュー（1位〜5位 表彰台ランキング） */}
+                      {currentTab === 'recommend' && (() => {
+                        const top5Menus = [...shop.menuItems]
+                          .sort((a, b) => b.voteCount - a.voteCount)
+                          .slice(0, 5);
+                        const rank1 = top5Menus[0];
+                        const rank2 = top5Menus[1];
+                        const rank3 = top5Menus[2];
+                        const restRanks = top5Menus.slice(3, 5);
 
-                      {/* 5. 店舗メニュー（キャラクター1体のみ） */}
+                        return (
+                          <div className="space-y-4">
+                            <TobidashiOwnerBanner
+                              tabKey={`${shop.id}-recommend`}
+                              ownerName={ownerDisplayName}
+                              pose={
+                                st?.character_settings?.recommend?.pose ??
+                                'thumbs_up'
+                              }
+                              ownerFaceUrl={
+                                st?.character_settings?.recommend?.avatar_url ||
+                                st?.owner_avatar_url ||
+                                null
+                              }
+                              leadText="地元のみんなが推している人気メニューTOP5です。"
+                            />
+
+                            {top5Menus.length > 0 ? (
+                              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                <p className="text-center text-xs font-extrabold tracking-wide text-slate-800">
+                                  地元民おすすめメニュー ランキング TOP5
+                                </p>
+
+                                <div className="grid grid-cols-3 items-end gap-2 pt-4">
+                                  {/* 2位 */}
+                                  <div className="flex flex-col items-center">
+                                    {rank2 ? (
+                                      <div className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-center shadow-sm">
+                                        <p className="truncate text-[11px] font-bold text-slate-900">
+                                          {rank2.name}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-slate-500 tabular-nums">
+                                          {rank2.voteCount}票
+                                        </p>
+                                      </div>
+                                    ) : (
+                                      <div className="mb-1.5 h-10" />
+                                    )}
+                                    <div className="flex h-16 w-full flex-col items-center justify-center rounded-t-lg border border-slate-300 bg-slate-200 text-slate-800">
+                                      <span className="text-xs font-black">
+                                        2位
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* 1位 */}
+                                  <div className="flex flex-col items-center">
+                                    {rank1 && (
+                                      <div className="mb-1.5 w-full rounded-lg border-2 border-[#244B3E] bg-white px-2 py-2.5 text-center shadow-sm">
+                                        <p className="truncate text-xs font-extrabold text-slate-900">
+                                          {rank1.name}
+                                        </p>
+                                        <p className="text-[11px] font-bold text-[#244B3E] tabular-nums">
+                                          {rank1.voteCount}票
+                                        </p>
+                                      </div>
+                                    )}
+                                    <div className="flex h-24 w-full flex-col items-center justify-center rounded-t-lg bg-[#244B3E] text-white">
+                                      <span className="text-sm font-black">
+                                        1位
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* 3位 */}
+                                  <div className="flex flex-col items-center">
+                                    {rank3 ? (
+                                      <div className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-center shadow-sm">
+                                        <p className="truncate text-[11px] font-bold text-slate-900">
+                                          {rank3.name}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-slate-500 tabular-nums">
+                                          {rank3.voteCount}票
+                                        </p>
+                                      </div>
+                                    ) : (
+                                      <div className="mb-1.5 h-10" />
+                                    )}
+                                    <div className="flex h-12 w-full flex-col items-center justify-center rounded-t-lg border border-slate-300 bg-slate-100 text-slate-700">
+                                      <span className="text-xs font-black">
+                                        3位
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 4位・5位 */}
+                                {restRanks.length > 0 && (
+                                  <div className="space-y-1.5 pt-2">
+                                    {restRanks.map((item, idx) => (
+                                      <div
+                                        key={item.id}
+                                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+                                      >
+                                        <div className="flex min-w-0 items-center gap-2.5">
+                                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-800 tabular-nums">
+                                            {idx + 4}
+                                          </span>
+                                          <span className="truncate font-bold text-slate-900">
+                                            {item.name}
+                                          </span>
+                                        </div>
+                                        <span className="shrink-0 font-bold text-slate-600 tabular-nums">
+                                          {item.voteCount}票
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                                メニューが登録されると1位〜5位の表彰台ランキングが表示されます。
+                              </p>
+                            )}
+
+                            {recommendRows.length > 0 && (
+                              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                                {recommendRows.map((row) => (
+                                  <div key={row.label} className="p-3.5 text-xs">
+                                    <p className="font-bold text-slate-900">
+                                      {row.label}
+                                    </p>
+                                    <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
+                                      {row.text}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* 5. 店舗メニュー */}
                       {currentTab === 'menu' && (
                         <div className="space-y-3">
                           <TobidashiOwnerBanner
                             tabKey={`${shop.id}-menu`}
                             ownerName={ownerDisplayName}
-                            ownerFaceUrl={st?.owner_avatar_url ?? null}
+                            pose={
+                              st?.character_settings?.menu?.pose ?? 'welcome'
+                            }
+                            ownerFaceUrl={
+                              st?.character_settings?.menu?.avatar_url ||
+                              st?.owner_avatar_url ||
+                              null
+                            }
                             leadText="気になるメニューや好きなメニューに投票できます。"
                           />
                           {shop.menuItems.length > 0 ? (
