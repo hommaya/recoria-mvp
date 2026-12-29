@@ -47,6 +47,7 @@ type CouponItemRow = {
 
 type StoryForm = {
   owner_nickname: string;
+  owner_avatar_url: string;
   obsessive_detail: string;
   hobby: string;
   founding_episode: string;
@@ -293,7 +294,6 @@ function OwnerDashboardContent() {
     useState<boolean>(true);
   const [showStageDetails, setShowStageDetails] = useState<boolean>(true);
 
-  // ステップごとの「グラフ表示」開閉状態と選択中の設問
   const [openGraphStage, setOpenGraphStage] = useState<number | null>(null);
   const [selectedQuestionByStage, setSelectedQuestionByStage] = useState<
     Record<number, string>
@@ -328,6 +328,7 @@ function OwnerDashboardContent() {
 
   const [form, setForm] = useState<StoryForm>({
     owner_nickname: '',
+    owner_avatar_url: '',
     obsessive_detail: '',
     hobby: '',
     founding_episode: '',
@@ -353,6 +354,7 @@ function OwnerDashboardContent() {
   );
 
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -577,6 +579,7 @@ function OwnerDashboardContent() {
     if (storyData) {
       setForm({
         owner_nickname: storyData.owner_nickname ?? '',
+        owner_avatar_url: storyData.owner_avatar_url ?? '',
         obsessive_detail: storyData.obsessive_detail ?? '',
         hobby: storyData.hobby ?? '',
         founding_episode: storyData.founding_episode ?? '',
@@ -588,6 +591,7 @@ function OwnerDashboardContent() {
     } else {
       setForm({
         owner_nickname: '',
+        owner_avatar_url: '',
         obsessive_detail: '',
         hobby: '',
         founding_episode: '',
@@ -693,10 +697,47 @@ function OwnerDashboardContent() {
         photo_url: publicUrlData.publicUrl,
       }));
       setMessage(
-        '写真をアップロードしました。「必須ベースを保存する」で店舗情報に反映されます。'
+        '写真をアップロードしました。「保存する」を押して店舗情報に反映してください。'
       );
     } finally {
       setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !shopId) return;
+
+    setUploadingAvatar(true);
+    setMessage(null);
+
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const filePath = `${shopId}/owner-avatar-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`店長顔写真アップロードエラー: ${uploadError.message}`);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('shop-photos')
+        .getPublicUrl(filePath);
+
+      setForm((prev) => ({
+        ...prev,
+        owner_avatar_url: publicUrlData.publicUrl,
+      }));
+      setMessage(
+        '店長の顔写真をアップロードしました！「STEP 2（ストーリー・攻略）を保存する」を押してください。'
+      );
+    } finally {
+      setUploadingAvatar(false);
       e.target.value = '';
     }
   };
@@ -904,7 +945,6 @@ function OwnerDashboardContent() {
     ).length;
     const visitedGoodCount = Math.max(0, visitedCount - visitedConcernCount);
 
-    // Q2（4選択肢）集計 + 前回比較（直近半分 vs 前半分 の割合差 %）
     const recCounts: Record<RecognitionKey, number> = {
       know_place: 0,
       passed_front: 0,
@@ -1093,7 +1133,6 @@ function OwnerDashboardContent() {
   const foodItems = menuItems.filter((m) => m.menu_type === 'food');
   const drinkItems = menuItems.filter((m) => m.menu_type === 'drink');
 
-  // 選択されたステップ＆設問に対する折れ線グラフと前回比較％推移を計算
   const buildStageQuestionTrend = (stageNum: number, selectedQuestion: string) => {
     const stageRows = [...barrierDetails]
       .filter((r) => Number(r.stage_number) === stageNum)
@@ -1508,7 +1547,13 @@ function OwnerDashboardContent() {
               </div>
 
               {message && (
-                <p className="rounded-lg bg-slate-100 p-3 text-sm font-medium text-slate-800">
+                <p
+                  className={`rounded-lg p-3 text-sm font-medium ${
+                    message.includes('エラー')
+                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                  }`}
+                >
                   {message}
                 </p>
               )}
@@ -1561,6 +1606,50 @@ function OwnerDashboardContent() {
                         公開する
                       </label>
                     </div>
+
+                    {/* 店長の顔写真アップロード（小人アニメーション用） */}
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+                      <label className="block text-xs font-bold text-amber-950">
+                        店長の顔写真（スクロールで飛び出す小人の顔になります）
+                      </label>
+                      <div className="flex items-center gap-3">
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white">
+                          {form.owner_avatar_url ? (
+                            <img
+                              src={form.owner_avatar_url}
+                              alt="店長の顔写真プレビュー"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xl">
+                              👨‍🍳
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-1.5">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingAvatar}
+                            onChange={(e) => void handleAvatarUpload(e)}
+                            className="text-xs text-slate-700"
+                          />
+                          <input
+                            type="text"
+                            value={form.owner_avatar_url}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                owner_avatar_url: e.target.value,
+                              })
+                            }
+                            placeholder="顔写真URL（アップロードで自動入力）"
+                            className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <input
                       type="text"
                       value={form.owner_nickname}
@@ -1697,6 +1786,29 @@ function OwnerDashboardContent() {
                       className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
                     />
                   </div>
+
+                  {/* STEP 2 直下の保存ボタン＆メッセージ表示 */}
+                  {message && (
+                    <p
+                      className={`rounded-lg p-3 text-sm font-medium ${
+                        message.includes('エラー')
+                          ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                          : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                      }`}
+                    >
+                      {message}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="w-full rounded-lg bg-[#B86B43] py-3 text-sm font-bold text-white shadow-sm hover:bg-[#9E5936] disabled:opacity-50"
+                  >
+                    {saving
+                      ? '保存中...'
+                      : 'STEP 2（店主ストーリー・顔写真・攻略）を保存する'}
+                  </button>
                 </div>
               )}
             </section>
@@ -1917,7 +2029,6 @@ function OwnerDashboardContent() {
 
       {activeTab === 'analytics' && (
         <div className="space-y-6">
-          {/* 1. 生の声サマリー */}
           <section className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
               <p className="text-[11px] font-bold text-slate-500">累計回答数</p>
@@ -1941,7 +2052,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 2. Q2：認知度・接点の内訳（4選択肢＋前回比較＋－％色分け） */}
           <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -1984,7 +2094,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 3. お客様・見込み客の反応＆印象内訳 */}
           <section className="rounded-xl border border-emerald-200/80 bg-[#EDF2EF]/60 p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-[#244B3E]">
@@ -2030,7 +2139,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 4. 改善優先度 TOP3 */}
           <section className="rounded-xl border border-amber-200 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -2068,7 +2176,6 @@ function OwnerDashboardContent() {
             )}
           </section>
 
-          {/* 5-A. 【分離】未入店ユーザーのハードル別グラフ */}
           <section className="rounded-xl border border-amber-200/80 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -2105,7 +2212,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 5-B. 【分離】入店経験ありユーザーの気になる点グラフ */}
           <section className="rounded-xl border border-emerald-200/80 bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -2142,7 +2248,6 @@ function OwnerDashboardContent() {
             </div>
           </section>
 
-          {/* 6. 周辺・同ジャンル店舗との比較 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-sm text-slate-900">
@@ -2187,7 +2292,6 @@ function OwnerDashboardContent() {
             )}
           </section>
 
-          {/* 7. 6段階サイクル累積データ（STEP 1〜6）＋ ステップごとの「グラフ表示」 */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -2219,7 +2323,6 @@ function OwnerDashboardContent() {
                     ? buildStageQuestionTrend(stNum, activeQuestion)
                     : null;
 
-                  // グラフSVG座標計算
                   const chartW = 520;
                   const chartH = 180;
                   const pL = 38;
@@ -2333,7 +2436,6 @@ function OwnerDashboardContent() {
                         </div>
                       </div>
 
-                      {/* ステップ内の「グラフ表示」パネル */}
                       {isGraphOpen && trend && (
                         <div className="mt-2 space-y-3 rounded-xl border border-[#C9D6CE] bg-white p-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -2501,7 +2603,6 @@ function OwnerDashboardContent() {
                                 </svg>
                               </div>
 
-                              {/* 月別推移（前回比＋緑色／－赤色） */}
                               <div className="overflow-x-auto rounded-lg border">
                                 <table className="w-full text-left text-xs">
                                   <thead className="bg-slate-50 text-[11px] text-slate-600">
@@ -2545,7 +2646,6 @@ function OwnerDashboardContent() {
                             </>
                           )}
 
-                          {/* ステップごとの詳細回答ログ */}
                           <div className="space-y-1.5 pt-1">
                             <p className="text-[11px] font-bold text-slate-700">
                               ステップ詳細回答ログ（{trend.rows.length}件）
@@ -2596,7 +2696,6 @@ function OwnerDashboardContent() {
             )}
           </section>
 
-          {/* 8. 好きなメニュー投票ランキング */}
           <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
             <h2 className="font-bold text-sm text-slate-900">
               好きなメニュー投票ランキング
