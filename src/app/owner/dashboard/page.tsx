@@ -13,9 +13,11 @@ import { getStageConfigForGenre } from '@/lib/quizStages';
 import {
   CHARACTER_POSES,
   CHARACTER_TABS,
+  DEFAULT_EPISODE_SETTINGS,
   type CharacterPose,
   type CharacterSettingsMap,
   type CharacterTabKey,
+  type EpisodeSettings,
 } from '@/lib/character';
 import { OwnerCharacterSvg } from '@/components/OwnerCharacterSvg';
 
@@ -57,6 +59,7 @@ type StoryForm = {
   owner_nickname: string;
   owner_avatar_url: string;
   character_settings: CharacterSettingsMap;
+  episode_settings: EpisodeSettings;
   obsessive_detail: string;
   hobby: string;
   founding_episode: string;
@@ -339,6 +342,7 @@ function OwnerDashboardContent() {
     owner_nickname: '',
     owner_avatar_url: '',
     character_settings: {},
+    episode_settings: { ...DEFAULT_EPISODE_SETTINGS },
     obsessive_detail: '',
     hobby: '',
     founding_episode: '',
@@ -457,7 +461,9 @@ function OwnerDashboardContent() {
         form.hobby.trim() ||
         form.founding_episode.trim() ||
         form.failure_story.trim() ||
-        form.proactive_voice_note.trim()
+        form.proactive_voice_note.trim() ||
+        form.episode_settings.section1_body.trim() ||
+        form.episode_settings.section2_body.trim()
     );
     const hasGuide = Boolean(
       menuGuide.must_try_menu.trim() ||
@@ -587,11 +593,20 @@ function OwnerDashboardContent() {
     setCoupons((couponRows ?? []) as CouponItemRow[]);
 
     if (storyData) {
+      const rawEp = (storyData.episode_settings ?? {}) as Partial<EpisodeSettings>;
       setForm({
         owner_nickname: storyData.owner_nickname ?? '',
         owner_avatar_url: storyData.owner_avatar_url ?? '',
         character_settings: (storyData.character_settings ??
           {}) as CharacterSettingsMap,
+        episode_settings: {
+          ...DEFAULT_EPISODE_SETTINGS,
+          ...rawEp,
+          milestones:
+            Array.isArray(rawEp.milestones) && rawEp.milestones.length > 0
+              ? rawEp.milestones
+              : DEFAULT_EPISODE_SETTINGS.milestones,
+        },
         obsessive_detail: storyData.obsessive_detail ?? '',
         hobby: storyData.hobby ?? '',
         founding_episode: storyData.founding_episode ?? '',
@@ -605,6 +620,7 @@ function OwnerDashboardContent() {
         owner_nickname: '',
         owner_avatar_url: '',
         character_settings: {},
+        episode_settings: { ...DEFAULT_EPISODE_SETTINGS },
         obsessive_detail: '',
         hobby: '',
         founding_episode: '',
@@ -801,6 +817,49 @@ function OwnerDashboardContent() {
     }
   };
 
+  const handleEpisodePhotoUpload = async (
+    field: 'main_photo_url' | 'sub_photo_url',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !shopId) return;
+
+    setUploadingPhoto(true);
+    setMessage(null);
+
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const filePath = `${shopId}/episode-${field}-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`エピソード写真アップロードエラー: ${uploadError.message}`);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('shop-photos')
+        .getPublicUrl(filePath);
+
+      setForm((prev) => ({
+        ...prev,
+        episode_settings: {
+          ...prev.episode_settings,
+          [field]: publicUrlData.publicUrl,
+        },
+      }));
+      setMessage(
+        '開店エピソード写真をアップロードしました！「STEP 2を保存する」を押してください。'
+      );
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
   const handleAddMenuItem = async () => {
     if (!shopId || !newMenuName.trim()) {
       setMessage('メニュー名を入力してください。');
@@ -924,6 +983,23 @@ function OwnerDashboardContent() {
       .filter(Boolean)
       .join(' / ');
 
+    const storyPayload = {
+      shop_id: shopId,
+      owner_nickname: form.owner_nickname,
+      owner_avatar_url: form.owner_avatar_url,
+      character_settings: form.character_settings,
+      episode_settings: form.episode_settings,
+      obsessive_detail: form.obsessive_detail,
+      hobby: form.hobby,
+      founding_episode:
+        form.episode_settings.section1_body || form.founding_episode,
+      failure_story: form.episode_settings.section2_body || form.failure_story,
+      unlucky_menu_comment: form.unlucky_menu_comment,
+      proactive_voice_note: form.proactive_voice_note,
+      is_published: form.is_published,
+      updated_at: now,
+    };
+
     const [{ error: shopErr }, { error: storyErr }, { error: menuGuideErr }] =
       await Promise.all([
         supabase
@@ -943,14 +1019,9 @@ function OwnerDashboardContent() {
             photo_url: basicForm.photo_url.trim() || null,
           })
           .eq('id', shopId),
-        supabase.from('store_owner_stories').upsert(
-          {
-            shop_id: shopId,
-            ...form,
-            updated_at: now,
-          },
-          { onConflict: 'shop_id' }
-        ),
+        supabase
+          .from('store_owner_stories')
+          .upsert(storyPayload, { onConflict: 'shop_id' }),
         supabase.from('store_menu_guides').upsert(
           {
             shop_id: shopId,
@@ -1870,24 +1941,335 @@ function OwnerDashboardContent() {
                       placeholder="② 趣味・プライベート"
                       className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
                     />
-                    <textarea
-                      rows={2}
-                      value={form.founding_episode}
-                      onChange={(e) =>
-                        setForm({ ...form, founding_episode: e.target.value })
-                      }
-                      placeholder="③ 創業エピソード"
-                      className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
-                    />
-                    <textarea
-                      rows={2}
-                      value={form.failure_story}
-                      onChange={(e) =>
-                        setForm({ ...form, failure_story: e.target.value })
-                      }
-                      placeholder="④ 笑える失敗談・裏話"
-                      className="w-full rounded-lg border bg-white px-3 py-2 text-sm"
-                    />
+
+                    {/* 開店エピソード（6枚目デザイン用・最上部「創業エピソード」以外の全項目を入力可能） */}
+                    <div className="space-y-3 rounded-xl border-2 border-[#244B3E]/30 bg-white p-3.5">
+                      <p className="text-xs font-extrabold text-[#244B3E]">
+                        開店エピソード（スクラップブック表示・全項目入力）
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        ※最上部の「創業エピソード」見出し以外はすべてここで編集できます。
+                      </p>
+
+                      <input
+                        type="text"
+                        value={form.episode_settings.subtitle}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              subtitle: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="サブタイトル（例：「ボロボロの屋台から始まった、私たちの物語」）"
+                        className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      />
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5 rounded-lg border bg-slate-50 p-2.5">
+                          <label className="block text-[11px] font-bold text-slate-800">
+                            メイン写真（左）
+                          </label>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingPhoto}
+                            onChange={(e) =>
+                              void handleEpisodePhotoUpload('main_photo_url', e)
+                            }
+                            className="text-[11px]"
+                          />
+                          <input
+                            type="text"
+                            value={form.episode_settings.main_photo_url}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                episode_settings: {
+                                  ...prev.episode_settings,
+                                  main_photo_url: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="メイン写真URL"
+                            className="w-full rounded border bg-white px-2 py-1 text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={form.episode_settings.main_photo_caption}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                episode_settings: {
+                                  ...prev.episode_settings,
+                                  main_photo_caption: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="メイン写真キャプション"
+                            className="w-full rounded border bg-white px-2 py-1 text-xs"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 rounded-lg border bg-slate-50 p-2.5">
+                          <label className="block text-[11px] font-bold text-slate-800">
+                            サブ写真（右上・白黒表示）
+                          </label>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingPhoto}
+                            onChange={(e) =>
+                              void handleEpisodePhotoUpload('sub_photo_url', e)
+                            }
+                            className="text-[11px]"
+                          />
+                          <input
+                            type="text"
+                            value={form.episode_settings.sub_photo_url}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                episode_settings: {
+                                  ...prev.episode_settings,
+                                  sub_photo_url: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="サブ写真URL"
+                            className="w-full rounded border bg-white px-2 py-1 text-xs"
+                          />
+                          <textarea
+                            rows={2}
+                            value={form.episode_settings.sub_photo_caption}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                episode_settings: {
+                                  ...prev.episode_settings,
+                                  sub_photo_caption: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="サブ写真キャプション"
+                            className="w-full rounded border bg-white px-2 py-1 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={form.episode_settings.quote_text}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              quote_text: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="中央の引用メッセージ"
+                        className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      />
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={form.episode_settings.section1_title}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              episode_settings: {
+                                ...prev.episode_settings,
+                                section1_title: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="01 見出し"
+                          className="rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={form.episode_settings.section1_subtitle}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              episode_settings: {
+                                ...prev.episode_settings,
+                                section1_subtitle: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="01 サブ見出し"
+                          className="rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={form.episode_settings.section1_body}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              section1_body: e.target.value,
+                            },
+                            founding_episode: e.target.value,
+                          }))
+                        }
+                        placeholder="01 本文（創業エピソード）"
+                        className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      />
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={form.episode_settings.section2_title}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              episode_settings: {
+                                ...prev.episode_settings,
+                                section2_title: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="02 見出し"
+                          className="rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={form.episode_settings.section2_subtitle}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              episode_settings: {
+                                ...prev.episode_settings,
+                                section2_subtitle: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="02 サブ見出し"
+                          className="rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={form.episode_settings.section2_body}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              section2_body: e.target.value,
+                            },
+                            failure_story: e.target.value,
+                          }))
+                        }
+                        placeholder="02 本文（支えられたエピソード・裏話）"
+                        className="w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      />
+
+                      {/* 歩みの年表 */}
+                      <div className="space-y-2 rounded-lg border bg-slate-50 p-2.5">
+                        <input
+                          type="text"
+                          value={form.episode_settings.timeline_title}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              episode_settings: {
+                                ...prev.episode_settings,
+                                timeline_title: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="年表タイトル（例：歩みの年表）"
+                          className="w-full rounded border bg-white px-2 py-1 text-xs font-bold"
+                        />
+                        {form.episode_settings.milestones.map((ms, mIdx) => (
+                          <div key={mIdx} className="grid grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={ms.year}
+                              onChange={(e) => {
+                                const next = [
+                                  ...form.episode_settings.milestones,
+                                ];
+                                next[mIdx] = { ...next[mIdx], year: e.target.value };
+                                setForm((prev) => ({
+                                  ...prev,
+                                  episode_settings: {
+                                    ...prev.episode_settings,
+                                    milestones: next,
+                                  },
+                                }));
+                              }}
+                              placeholder="年（例：1990）"
+                              className="rounded border bg-white px-2 py-1 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={ms.label}
+                              onChange={(e) => {
+                                const next = [
+                                  ...form.episode_settings.milestones,
+                                ];
+                                next[mIdx] = {
+                                  ...next[mIdx],
+                                  label: e.target.value,
+                                };
+                                setForm((prev) => ({
+                                  ...prev,
+                                  episode_settings: {
+                                    ...prev.episode_settings,
+                                    milestones: next,
+                                  },
+                                }));
+                              }}
+                              placeholder="出来事（例：創業）"
+                              className="col-span-2 rounded border bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        value={form.episode_settings.side_note_body}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              side_note_body: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="右下メモ欄の文章"
+                        className="w-full rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        value={form.episode_settings.shopkeeper_sign}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            episode_settings: {
+                              ...prev.episode_settings,
+                              shopkeeper_sign: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="右下署名（例：店主：誠治）"
+                        className="w-full rounded-lg border bg-slate-50 px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+
                     <textarea
                       rows={2}
                       value={form.proactive_voice_note}
