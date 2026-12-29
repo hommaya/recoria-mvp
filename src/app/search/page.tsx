@@ -9,13 +9,19 @@ import {
   fetchHygieneEvaluationsByShopIds,
   type ShopHygieneSummary,
 } from '@/lib/hygieneEvaluations';
-import type { CharacterPose, CharacterSettingsMap } from '@/lib/character';
+import type {
+  CharacterPose,
+  CharacterSettingsMap,
+  EpisodeSettings,
+} from '@/lib/character';
 import { OwnerCharacterSvg } from '@/components/OwnerCharacterSvg';
+import { FoundingEpisodeScrapbook } from '@/components/FoundingEpisodeScrapbook';
 
 type OwnerStory = {
   owner_nickname: string | null;
   owner_avatar_url: string | null;
   character_settings: CharacterSettingsMap;
+  episode_settings: Partial<EpisodeSettings>;
   obsessive_detail: string | null;
   hobby: string | null;
   founding_episode: string | null;
@@ -242,6 +248,8 @@ function ShopSearchContent() {
           owner_avatar_url: st.owner_avatar_url ?? null,
           character_settings: (st.character_settings ??
             {}) as CharacterSettingsMap,
+          episode_settings: (st.episode_settings ??
+            {}) as Partial<EpisodeSettings>,
           obsessive_detail: st.obsessive_detail ?? null,
           hobby: st.hobby ?? null,
           founding_episode: st.founding_episode ?? null,
@@ -594,17 +602,6 @@ function ShopSearchContent() {
                 ].filter((v): v is { label: string; text: string } => Boolean(v))
               : [];
 
-            const episodeRows = st
-              ? [
-                  st.founding_episode
-                    ? { label: '創業エピソード', text: st.founding_episode }
-                    : null,
-                  st.failure_story
-                    ? { label: '笑える失敗談・裏話', text: st.failure_story }
-                    : null,
-                ].filter((v): v is { label: string; text: string } => Boolean(v))
-              : [];
-
             const recommendRows = mg
               ? [
                   mg.must_try_menu
@@ -789,7 +786,7 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 2. 店主のこだわり（引きつけ強化版） */}
+                      {/* 2. 店主のこだわり */}
                       {currentTab === 'commitment' && (
                         <div className="space-y-4">
                           <TobidashiOwnerBanner
@@ -835,49 +832,20 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 3. 開店エピソード（引きつけ強化版） */}
+                      {/* 3. 開店エピソード（6枚目スクラップブック・最上部「創業エピソード」以外すべて入力反映） */}
                       {currentTab === 'episode' && (
-                        <div className="space-y-4">
-                          <TobidashiOwnerBanner
-                            tabKey={`${shop.id}-episode`}
-                            ownerName={ownerDisplayName}
-                            pose={
-                              st?.character_settings?.episode?.pose ?? 'bow'
-                            }
-                            ownerFaceUrl={
-                              st?.character_settings?.episode?.avatar_url ||
-                              st?.owner_avatar_url ||
-                              null
-                            }
-                            leadText="お店を始めたきっかけや、ここだけの裏話をご紹介します。"
-                          />
-                          {episodeRows.length > 0 ? (
-                            <div className="space-y-3">
-                              {episodeRows.map((row, idx) => (
-                                <div
-                                  key={row.label}
-                                  className="rounded-xl border border-slate-200 border-l-4 border-l-[#244B3E] bg-white p-5 shadow-sm"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
-                                      STORY {String(idx + 1).padStart(2, '0')}
-                                    </span>
-                                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
-                                      {row.label}
-                                    </h3>
-                                  </div>
-                                  <p className="mt-2.5 whitespace-pre-line text-sm leading-7 text-slate-800">
-                                    {row.text}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                              開店エピソードはまだ登録されていません。
-                            </p>
-                          )}
-                        </div>
+                        <FoundingEpisodeScrapbook
+                          settings={st?.episode_settings}
+                          fallbackFoundingEpisode={st?.founding_episode}
+                          fallbackFailureStory={st?.failure_story}
+                          fallbackNickname={st?.owner_nickname}
+                          pose={st?.character_settings?.episode?.pose ?? 'bow'}
+                          avatarUrl={
+                            st?.character_settings?.episode?.avatar_url ||
+                            st?.owner_avatar_url ||
+                            null
+                          }
+                        />
                       )}
 
                       {/* 4. 地元民おすすめメニュー（1位〜5位 表彰台ランキング） */}
