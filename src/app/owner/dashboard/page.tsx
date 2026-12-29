@@ -1538,11 +1538,25 @@ function OwnerDashboardContent() {
                   className="w-full rounded-lg border bg-white px-3 py-2 text-xs"
                 />
                 {basicForm.photo_url && (
-                  <img
-                    src={basicForm.photo_url}
-                    alt="店舗写真プレビュー"
-                    className="mt-2 h-40 w-full rounded-lg object-cover border"
-                  />
+                  <div className="mt-2 space-y-2">
+                    <img
+                      src={basicForm.photo_url}
+                      alt="店舗写真プレビュー"
+                      className="h-40 w-full rounded-lg object-cover border"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBasicForm((prev) => ({ ...prev, photo_url: '' }));
+                        setMessage(
+                          '店舗写真を削除しました。「保存する」を押すと反映されます。'
+                        );
+                      }}
+                      className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                    >
+                      🗑️ 店舗写真を削除
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1607,10 +1621,10 @@ function OwnerDashboardContent() {
                       </label>
                     </div>
 
-                    {/* 店長の顔写真アップロード（小人アニメーション用） */}
+                    {/* 店長の顔写真アップロード（飛び出し君キャラクター用） */}
                     <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
                       <label className="block text-xs font-bold text-amber-950">
-                        店長の顔写真（スクロールで飛び出す小人の顔になります）
+                        店長の顔写真（飛び出し君キャラクターの顔になります）
                       </label>
                       <div className="flex items-center gap-3">
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white">
@@ -1627,13 +1641,32 @@ function OwnerDashboardContent() {
                           )}
                         </div>
                         <div className="flex-1 space-y-1.5">
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={uploadingAvatar}
-                            onChange={(e) => void handleAvatarUpload(e)}
-                            className="text-xs text-slate-700"
-                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingAvatar}
+                              onChange={(e) => void handleAvatarUpload(e)}
+                              className="text-xs text-slate-700"
+                            />
+                            {form.owner_avatar_url && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    owner_avatar_url: '',
+                                  }));
+                                  setMessage(
+                                    '店長の顔写真を削除しました。「保存する」を押すと反映されます。'
+                                  );
+                                }}
+                                className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                              >
+                                🗑️ 顔写真を削除
+                              </button>
+                            )}
+                          </div>
                           <input
                             type="text"
                             value={form.owner_avatar_url}
