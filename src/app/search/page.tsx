@@ -79,8 +79,158 @@ function getOrCreateMenuVoterKey(): string {
 }
 
 /**
- * スクロールで画面に入ると、店長の丸い顔写真付き小人がピョコッと飛び出すカード
+ * 飛び出し坊や風のキャラクター（体・手足あり／頭だけ店長の顔に入れ替え可能）
  */
+function TobidashiOwnerCharacter({
+  ownerName,
+  ownerFaceUrl,
+  visible,
+  side,
+}: {
+  ownerName: string;
+  ownerFaceUrl: string | null;
+  visible: boolean;
+  side: 'left' | 'right';
+}) {
+  const isRight = side === 'right';
+  const clipId = React.useId().replace(/:/g, '');
+
+  return (
+    <div
+      className={`flex shrink-0 flex-col items-center transition-all duration-500 ease-out ${
+        visible
+          ? 'opacity-100 translate-y-0 scale-100'
+          : 'opacity-0 translate-y-6 scale-90'
+      }`}
+    >
+      <div className="relative h-24 w-20 select-none">
+        <svg
+          viewBox="0 0 120 145"
+          className={`h-full w-full overflow-visible drop-shadow-md ${
+            isRight ? '-scale-x-100' : ''
+          }`}
+          aria-label={`${ownerName}の飛び出しキャラクター`}
+        >
+          {/* 飛び出し坊や風の体・腕・足 */}
+          <g
+            className={`origin-[60px_80px] transition-transform duration-500 ${
+              visible ? 'rotate-0' : '-rotate-12'
+            }`}
+          >
+            {/* 左腕（アピール） */}
+            <path
+              d="M 38 74 L 14 54"
+              stroke="#F5CBA7"
+              strokeWidth="9"
+              strokeLinecap="round"
+            />
+            {/* 右腕 */}
+            <path
+              d="M 82 74 L 104 94"
+              stroke="#F5CBA7"
+              strokeWidth="9"
+              strokeLinecap="round"
+            />
+
+            {/* 左足 */}
+            <path
+              d="M 48 106 L 38 134"
+              stroke="#1E3A8A"
+              strokeWidth="10"
+              strokeLinecap="round"
+            />
+            {/* 右足 */}
+            <path
+              d="M 72 106 L 84 134"
+              stroke="#1E3A8A"
+              strokeWidth="10"
+              strokeLinecap="round"
+            />
+            {/* 靴 */}
+            <ellipse cx="35" cy="137" rx="10" ry="5" fill="#334155" />
+            <ellipse cx="87" cy="137" rx="10" ry="5" fill="#334155" />
+
+            {/* シャツ胴体 */}
+            <rect
+              x="40"
+              y="68"
+              width="40"
+              height="42"
+              rx="10"
+              fill="#FFFFFF"
+              stroke="#334155"
+              strokeWidth="2.5"
+            />
+            {/* 飛び出し君風の黄色いベスト */}
+            <path
+              d="M 40 68 L 52 68 L 52 108 L 40 108 Z M 68 68 L 80 68 L 80 108 L 68 108 Z M 40 68 L 80 68 L 80 78 L 40 78 Z"
+              fill="#FACC15"
+              stroke="#334155"
+              strokeWidth="2"
+            />
+          </g>
+
+          {/* 頭（顔）：店長の顔写真がある場合はここだけを差し替え */}
+          <defs>
+            <clipPath id={clipId}>
+              <circle cx="60" cy="38" r="27" />
+            </clipPath>
+          </defs>
+
+          <circle
+            cx="60"
+            cy="38"
+            r="28"
+            fill="#FDE68A"
+            stroke="#334155"
+            strokeWidth="3"
+          />
+
+          {ownerFaceUrl ? (
+            <g clipPath={`url(#${clipId})`}>
+              <image
+                href={ownerFaceUrl}
+                x="32"
+                y="10"
+                width="56"
+                height="56"
+                preserveAspectRatio="xMidYMid slice"
+                transform={isRight ? 'translate(120, 0) scale(-1, 1)' : undefined}
+              />
+            </g>
+          ) : (
+            <g>
+              {/* デフォルトの飛び出し君の顔 */}
+              <circle cx="50" cy="35" r="3.5" fill="#1E293B" />
+              <circle cx="70" cy="35" r="3.5" fill="#1E293B" />
+              <path
+                d="M 50 46 Q 60 54 70 46"
+                fill="none"
+                stroke="#1E293B"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </g>
+          )}
+
+          {/* 顔まわりの枠線 */}
+          <circle
+            cx="60"
+            cy="38"
+            r="27"
+            fill="none"
+            stroke="#B86B43"
+            strokeWidth="2.5"
+          />
+        </svg>
+      </div>
+      <span className="mt-0.5 max-w-[84px] truncate rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-950 shadow-2xs">
+        {ownerName}
+      </span>
+    </div>
+  );
+}
+
 function OwnerFairyCard({
   label,
   text,
@@ -121,42 +271,24 @@ function OwnerFairyCard({
   return (
     <div
       ref={ref}
-      className={`flex items-end gap-2.5 transition-all duration-700 ease-out ${
+      className={`flex items-end gap-2.5 pt-2 ${
         isRight ? 'flex-row-reverse' : 'flex-row'
-      } ${visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'}`}
+      }`}
     >
-      {/* 飛び出す店長アバター（小人） */}
-      <div
-        className={`flex shrink-0 flex-col items-center transition-all duration-500 delay-100 ${
-          visible
-            ? 'scale-100 translate-x-0 opacity-100'
-            : isRight
-              ? 'scale-75 translate-x-4 opacity-0'
-              : 'scale-75 -translate-x-4 opacity-0'
-        }`}
-      >
-        <div className="relative h-14 w-14 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white shadow-md">
-          {ownerFaceUrl ? (
-            <img
-              src={ownerFaceUrl}
-              alt={ownerName}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-amber-50 text-2xl">
-              👨‍🍳
-            </div>
-          )}
-        </div>
-        <span className="mt-1 max-w-[68px] truncate rounded-full bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 shadow-xs border border-slate-200">
-          {ownerName}
-        </span>
-      </div>
+      <TobidashiOwnerCharacter
+        ownerName={ownerName}
+        ownerFaceUrl={ownerFaceUrl}
+        visible={visible}
+        side={side}
+      />
 
-      {/* 吹き出しカード */}
       <div
-        className={`relative flex-1 rounded-2xl border p-3 text-xs shadow-xs transition-all duration-500 delay-150 ${themeClass} ${
+        className={`relative flex-1 rounded-2xl border p-3.5 text-xs shadow-xs transition-all duration-500 delay-150 ${themeClass} ${
           isRight ? 'rounded-br-sm' : 'rounded-bl-sm'
+        } ${
+          visible
+            ? 'opacity-100 translate-y-0'
+            : 'opacity-0 translate-y-3'
         }`}
       >
         <span className="font-bold">{label}</span>
@@ -169,7 +301,7 @@ function OwnerFairyCard({
 function ShopSearchContent() {
   const searchParams = useSearchParams();
   const focusShopId = searchParams.get('shopId');
-  const openParam = searchParams.get('open'); // 'story' | 'menu' | null
+  const openParam = searchParams.get('open');
 
   const initialMode: DetailSectionMode =
     openParam === 'story' || openParam === 'menu' ? openParam : 'all';
@@ -480,7 +612,6 @@ function ShopSearchContent() {
         </p>
       </header>
 
-      {/* 検索＆市区→駅絞り込み */}
       <div className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
         <input
           type="text"
@@ -490,7 +621,6 @@ function ShopSearchContent() {
           className="w-full rounded-lg border px-3 py-2 text-sm"
         />
 
-        {/* 1. 市区選択（葛南エリア） */}
         <div className="space-y-1.5">
           <p className="text-[11px] font-bold text-slate-500">
             ① 葛南エリアの市区で絞り込む
@@ -516,7 +646,6 @@ function ShopSearchContent() {
           </div>
         </div>
 
-        {/* 2. 駅選択（市区を選んだあとに表示） */}
         {cityFilter !== 'すべて' && stationOptions.length > 0 && (
           <div className="space-y-1.5 border-t pt-3">
             <p className="text-[11px] font-bold text-emerald-900">
@@ -541,7 +670,6 @@ function ShopSearchContent() {
           </div>
         )}
 
-        {/* 3. 業者チェック済み絞り込み */}
         <div className="flex items-center justify-between border-t pt-3 text-xs">
           <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
             <input
@@ -555,7 +683,6 @@ function ShopSearchContent() {
         </div>
       </div>
 
-      {/* 店舗一覧 */}
       {loading ? (
         <p className="py-8 text-center text-sm text-slate-500">読み込み中...</p>
       ) : filteredShops.length === 0 ? (
@@ -712,7 +839,6 @@ function ShopSearchContent() {
                     </div>
                   </div>
 
-                  {/* 運営公式スコア＆業者チェック状況バー */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#244B3E]/20 bg-[#EDF2EF]/70 px-3 py-2 text-xs">
                     <div>
                       <span className="font-extrabold text-[#244B3E]">
@@ -1025,7 +1151,6 @@ function ShopSearchContent() {
                             </div>
                           )}
 
-                          {/* スクロールで店長の顔付き小人が左右から交互に飛び出すストーリー欄 */}
                           {showStorySection && storyCards.length > 0 && st && (
                             <div
                               id={`story-section-${shop.id}`}
