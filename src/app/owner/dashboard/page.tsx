@@ -10,6 +10,14 @@ import {
   getStationsByCity,
 } from '@/lib/areas';
 import { getStageConfigForGenre } from '@/lib/quizStages';
+import {
+  CHARACTER_POSES,
+  CHARACTER_TABS,
+  type CharacterPose,
+  type CharacterSettingsMap,
+  type CharacterTabKey,
+} from '@/lib/character';
+import { OwnerCharacterSvg } from '@/components/OwnerCharacterSvg';
 
 type BasicShopForm = {
   name: string;
@@ -48,6 +56,7 @@ type CouponItemRow = {
 type StoryForm = {
   owner_nickname: string;
   owner_avatar_url: string;
+  character_settings: CharacterSettingsMap;
   obsessive_detail: string;
   hobby: string;
   founding_episode: string;
@@ -329,6 +338,7 @@ function OwnerDashboardContent() {
   const [form, setForm] = useState<StoryForm>({
     owner_nickname: '',
     owner_avatar_url: '',
+    character_settings: {},
     obsessive_detail: '',
     hobby: '',
     founding_episode: '',
@@ -580,6 +590,8 @@ function OwnerDashboardContent() {
       setForm({
         owner_nickname: storyData.owner_nickname ?? '',
         owner_avatar_url: storyData.owner_avatar_url ?? '',
+        character_settings: (storyData.character_settings ??
+          {}) as CharacterSettingsMap,
         obsessive_detail: storyData.obsessive_detail ?? '',
         hobby: storyData.hobby ?? '',
         founding_episode: storyData.founding_episode ?? '',
@@ -592,6 +604,7 @@ function OwnerDashboardContent() {
       setForm({
         owner_nickname: '',
         owner_avatar_url: '',
+        character_settings: {},
         obsessive_detail: '',
         hobby: '',
         founding_episode: '',
@@ -734,7 +747,53 @@ function OwnerDashboardContent() {
         owner_avatar_url: publicUrlData.publicUrl,
       }));
       setMessage(
-        '店長の顔写真をアップロードしました！「STEP 2（ストーリー・攻略）を保存する」を押してください。'
+        '共通の顔写真をアップロードしました！「STEP 2を保存する」を押してください。'
+      );
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleTabAvatarUpload = async (
+    tabKey: CharacterTabKey,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !shopId) return;
+
+    setUploadingAvatar(true);
+    setMessage(null);
+
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const filePath = `${shopId}/owner-avatar-${tabKey}-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`タブ別顔写真アップロードエラー: ${uploadError.message}`);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('shop-photos')
+        .getPublicUrl(filePath);
+
+      setForm((prev) => ({
+        ...prev,
+        character_settings: {
+          ...prev.character_settings,
+          [tabKey]: {
+            pose: prev.character_settings[tabKey]?.pose ?? 'stand',
+            avatar_url: publicUrlData.publicUrl,
+          },
+        },
+      }));
+      setMessage(
+        'ページ別の顔写真をアップロードしました！「STEP 2を保存する」を押してください。'
       );
     } finally {
       setUploadingAvatar(false);
@@ -1604,7 +1663,7 @@ function OwnerDashboardContent() {
 
               {showEnrichmentSection && (
                 <div className="space-y-6 pt-1">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
                     <div className="flex items-center justify-between">
                       <h3 className="font-bold text-sm text-slate-900">
                         推し店主ストーリー投稿（後から1項目ずつでもOK）
@@ -1621,10 +1680,10 @@ function OwnerDashboardContent() {
                       </label>
                     </div>
 
-                    {/* 店長の顔写真アップロード（飛び出し君キャラクター用） */}
+                    {/* 共通の店長顔写真 */}
                     <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
                       <label className="block text-xs font-bold text-amber-950">
-                        店長の顔写真（飛び出し君キャラクターの顔になります）
+                        共通の店長の顔写真（ページ別で未設定のときに使われます）
                       </label>
                       <div className="flex items-center gap-3">
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white">
@@ -1658,7 +1717,7 @@ function OwnerDashboardContent() {
                                     owner_avatar_url: '',
                                   }));
                                   setMessage(
-                                    '店長の顔写真を削除しました。「保存する」を押すと反映されます。'
+                                    '共通の顔写真を削除しました。「保存する」を押すと反映されます。'
                                   );
                                 }}
                                 className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
@@ -1680,6 +1739,107 @@ function OwnerDashboardContent() {
                             className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs"
                           />
                         </div>
+                      </div>
+                    </div>
+
+                    {/* ページ（タブ）ごとのキャラクター態勢10種＆顔写真設定 */}
+                    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="text-xs font-bold text-slate-900">
+                        ページごとのキャラクター態勢（10種）・顔写真設定
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        丸みのある人間型キャラクターを、ページごとに1種類ずつ選べます。
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {CHARACTER_TABS.map((tab) => {
+                          const cfg = form.character_settings[tab.key];
+                          const pose: CharacterPose = cfg?.pose ?? 'stand';
+                          const avatarUrl =
+                            cfg?.avatar_url || form.owner_avatar_url || '';
+
+                          return (
+                            <div
+                              key={tab.key}
+                              className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                            >
+                              <p className="text-xs font-bold text-[#244B3E]">
+                                {tab.label}
+                              </p>
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border bg-white p-1">
+                                  <OwnerCharacterSvg
+                                    pose={pose}
+                                    avatarUrl={avatarUrl || null}
+                                    sizeClass="h-16 w-14"
+                                    label={`${tab.label}のキャラクター`}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-2">
+                                  <select
+                                    value={pose}
+                                    onChange={(e) =>
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        character_settings: {
+                                          ...prev.character_settings,
+                                          [tab.key]: {
+                                            pose: e.target
+                                              .value as CharacterPose,
+                                            avatar_url:
+                                              prev.character_settings[tab.key]
+                                                ?.avatar_url ?? '',
+                                          },
+                                        },
+                                      }))
+                                    }
+                                    className="w-full rounded-lg border bg-white px-2 py-1.5 text-xs font-bold text-slate-800"
+                                  >
+                                    {CHARACTER_POSES.map((p) => (
+                                      <option key={p.key} value={p.key}>
+                                        {p.label}
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      disabled={uploadingAvatar}
+                                      onChange={(e) =>
+                                        void handleTabAvatarUpload(tab.key, e)
+                                      }
+                                      className="max-w-full text-[11px] text-slate-700"
+                                    />
+                                    {cfg?.avatar_url && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setForm((prev) => ({
+                                            ...prev,
+                                            character_settings: {
+                                              ...prev.character_settings,
+                                              [tab.key]: {
+                                                pose:
+                                                  prev.character_settings[
+                                                    tab.key
+                                                  ]?.pose ?? 'stand',
+                                                avatar_url: '',
+                                              },
+                                            },
+                                          }))
+                                        }
+                                        className="rounded border border-rose-200 bg-white px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50"
+                                      >
+                                        このページの写真を削除
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1820,7 +1980,6 @@ function OwnerDashboardContent() {
                     />
                   </div>
 
-                  {/* STEP 2 直下の保存ボタン＆メッセージ表示 */}
                   {message && (
                     <p
                       className={`rounded-lg p-3 text-sm font-medium ${
@@ -1840,7 +1999,7 @@ function OwnerDashboardContent() {
                   >
                     {saving
                       ? '保存中...'
-                      : 'STEP 2（店主ストーリー・顔写真・攻略）を保存する'}
+                      : 'STEP 2（店主ストーリー・顔写真・ポーズ・攻略）を保存する'}
                   </button>
                 </div>
               )}
