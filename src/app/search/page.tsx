@@ -12,16 +12,19 @@ import {
 import type {
   CharacterPose,
   CharacterSettingsMap,
+  CommitmentSettingsMap,
   EpisodeSettings,
 } from '@/lib/character';
 import { OwnerCharacterSvg } from '@/components/OwnerCharacterSvg';
 import { FoundingEpisodeScrapbook } from '@/components/FoundingEpisodeScrapbook';
+import { OwnerCommitmentBoard } from '@/components/OwnerCommitmentBoard';
 
 type OwnerStory = {
   owner_nickname: string | null;
   owner_avatar_url: string | null;
   character_settings: CharacterSettingsMap;
   episode_settings: Partial<EpisodeSettings>;
+  commitment_settings: CommitmentSettingsMap;
   obsessive_detail: string | null;
   hobby: string | null;
   founding_episode: string | null;
@@ -250,6 +253,8 @@ function ShopSearchContent() {
             {}) as CharacterSettingsMap,
           episode_settings: (st.episode_settings ??
             {}) as Partial<EpisodeSettings>,
+          commitment_settings: (st.commitment_settings ??
+            {}) as CommitmentSettingsMap,
           obsessive_detail: st.obsessive_detail ?? null,
           hobby: st.hobby ?? null,
           founding_episode: st.founding_episode ?? null,
@@ -438,6 +443,13 @@ function ShopSearchContent() {
 
       const genreOrCategory = shop.genre || shop.category || '';
       const menuNames = shop.menuItems.map((m) => m.name).join(' ');
+      const commitmentTexts = Object.values(
+        shop.story?.commitment_settings ?? {}
+      )
+        .filter((v) => v?.enabled && v?.text)
+        .map((v) => v!.text)
+        .join(' ');
+
       const textTarget = [
         shop.name,
         shop.city,
@@ -447,6 +459,7 @@ function ShopSearchContent() {
         shop.access_info,
         genreOrCategory,
         menuNames,
+        commitmentTexts,
         shop.story?.owner_nickname,
         shop.story?.obsessive_detail,
         shop.story?.hobby,
@@ -578,29 +591,6 @@ function ShopSearchContent() {
               .filter(Boolean)
               .join(' ｜ ');
             const ownerDisplayName = st?.owner_nickname || '店長';
-
-            const commitmentRows = st
-              ? [
-                  st.obsessive_detail
-                    ? { label: '細かすぎるこだわり', text: st.obsessive_detail }
-                    : null,
-                  st.hobby
-                    ? { label: '趣味・プライベート', text: st.hobby }
-                    : null,
-                  st.proactive_voice_note
-                    ? {
-                        label: '初来店の方への先回り回答',
-                        text: st.proactive_voice_note,
-                      }
-                    : null,
-                  st.unlucky_menu_comment
-                    ? {
-                        label: '不遇の逸品への嘆き',
-                        text: st.unlucky_menu_comment,
-                      }
-                    : null,
-                ].filter((v): v is { label: string; text: string } => Boolean(v))
-              : [];
 
             const recommendRows = mg
               ? [
@@ -786,50 +776,25 @@ function ShopSearchContent() {
                         </div>
                       )}
 
-                      {/* 2. 店主のこだわり */}
+                      {/* 2. 店主のこだわり（15項目・任意公開・大枠デザイン統一版） */}
                       {currentTab === 'commitment' && (
-                        <div className="space-y-4">
-                          <TobidashiOwnerBanner
-                            tabKey={`${shop.id}-commitment`}
-                            ownerName={ownerDisplayName}
-                            pose={
-                              st?.character_settings?.commitment?.pose ??
-                              'arms_crossed'
-                            }
-                            ownerFaceUrl={
-                              st?.character_settings?.commitment?.avatar_url ||
-                              st?.owner_avatar_url ||
-                              null
-                            }
-                            leadText="お店のこだわりや、初めての方が気になるポイントをまとめました。"
-                          />
-                          {commitmentRows.length > 0 ? (
-                            <div className="space-y-3">
-                              {commitmentRows.map((row, idx) => (
-                                <div
-                                  key={row.label}
-                                  className="rounded-xl border border-slate-200 border-l-4 border-l-[#244B3E] bg-white p-5 shadow-sm"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <span className="rounded bg-[#244B3E] px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
-                                      {String(idx + 1).padStart(2, '0')}
-                                    </span>
-                                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
-                                      {row.label}
-                                    </h3>
-                                  </div>
-                                  <p className="mt-2.5 whitespace-pre-line text-sm leading-7 text-slate-800">
-                                    {row.text}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                              店主のこだわりはまだ登録されていません。
-                            </p>
-                          )}
-                        </div>
+                        <OwnerCommitmentBoard
+                          ownerName={ownerDisplayName}
+                          settings={st?.commitment_settings}
+                          fallbackObsessiveDetail={st?.obsessive_detail}
+                          fallbackHobby={st?.hobby}
+                          fallbackProactiveVoiceNote={st?.proactive_voice_note}
+                          fallbackUnluckyMenuComment={st?.unlucky_menu_comment}
+                          pose={
+                            st?.character_settings?.commitment?.pose ??
+                            'arms_crossed'
+                          }
+                          avatarUrl={
+                            st?.character_settings?.commitment?.avatar_url ||
+                            st?.owner_avatar_url ||
+                            null
+                          }
+                        />
                       )}
 
                       {/* 3. 開店エピソード（6枚目スクラップブック・最上部「創業エピソード」以外すべて入力反映） */}
