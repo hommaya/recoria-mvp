@@ -1,96 +1,110 @@
-export type CharacterPose =
-  | 'stand'
-  | 'wave'
-  | 'guts'
-  | 'bow'
-  | 'point'
-  | 'arms_crossed'
-  | 'clap'
-  | 'jump'
-  | 'thumbs_up'
-  | 'welcome';
+export type CommitmentItemKey =
+  | 'obsessive_detail'
+  | 'hobby'
+  | 'proactive_voice_note'
+  | 'unlucky_menu_comment'
+  | 'owner_motto'
+  | 'must_eat_dish'
+  | 'attention_point'
+  | 'interior_vibe'
+  | 'proud_staff'
+  | 'spent_money_on'
+  | 'ingredient_source'
+  | 'hidden_effort'
+  | 'customer_moment'
+  | 'recommended_scene'
+  | 'message_to_first_timer';
 
-export type CharacterTabKey =
-  | 'commitment'
-  | 'episode'
-  | 'recommend'
-  | 'menu';
-
-export type CharacterTabSetting = {
-  pose: CharacterPose;
-  avatar_url: string;
+export type CommitmentItemSetting = {
+  enabled: boolean;
+  text: string;
 };
 
-export type CharacterSettingsMap = Partial<
-  Record<CharacterTabKey, Partial<CharacterTabSetting>>
+export type CommitmentSettingsMap = Partial<
+  Record<CommitmentItemKey, CommitmentItemSetting>
 >;
 
-export type EpisodeMilestone = {
-  year: string;
+export const COMMITMENT_ITEMS: {
+  key: CommitmentItemKey;
   label: string;
-};
-
-export type EpisodeSettings = {
-  subtitle: string;
-  main_photo_url: string;
-  main_photo_caption: string;
-  sub_photo_url: string;
-  sub_photo_caption: string;
-  quote_text: string;
-  section1_title: string;
-  section1_subtitle: string;
-  section1_body: string;
-  section2_title: string;
-  section2_subtitle: string;
-  section2_body: string;
-  timeline_title: string;
-  milestones: EpisodeMilestone[];
-  side_note_body: string;
-  shopkeeper_sign: string;
-};
-
-export const DEFAULT_EPISODE_SETTINGS: EpisodeSettings = {
-  subtitle: '「ボロボロの屋台から始まった、私たちの物語」',
-  main_photo_url: '',
-  main_photo_caption: '千葉県千葉県のアーカイブにて、暗闇書の夜に生苦えていました。',
-  sub_photo_url: '',
-  sub_photo_caption: '1999年に開店室日\n1990年の店店の\n一開きさ日',
-  quote_text: '「お客さんの『美味しい！』その一言に、\n何度も救われてきました。」',
-  section1_title: '01 どん底からのスタート',
-  section1_subtitle: '吹雪の夜、一台の屋台から',
-  section1_body:
-    'ボロボロの屋台がと気になった台、暗前書店の屋台などの生産をだっていました。初めは難読な時に、いまちは熱いいの屋営を使ったレトロ気のおか作成していました。',
-  section2_title: '02 地元の皆さんに支えられて',
-  section2_subtitle: '『頑張れよ』の声に背中を押されて',
-  section2_body:
-    '地元の皆さんに到底していただけ変ならとされられました。店の店の時に、お客さんがたちも、安心して暮らしても合い、話を楽しみ感じてきました。',
-  timeline_title: '歩みの年表',
-  milestones: [
-    { year: '1990', label: '創業' },
-    { year: '1999', label: '店舗構え' },
-    { year: '現在', label: '震災を乗り越えて' },
-  ],
-  side_note_body:
-    '地日から営代半の始まったお客さんの笑いをでした。\n飲めなく時店、残しの時は、刺店がたてと言えていました。生いれも何度の新しい生声掛けました。',
-  shopkeeper_sign: '店主：誠治',
-};
-
-export const CHARACTER_TABS: { key: CharacterTabKey; label: string }[] = [
-  { key: 'commitment', label: '店主のこだわり' },
-  { key: 'episode', label: '開店エピソード' },
-  { key: 'recommend', label: '地元民おすすめメニュー' },
-  { key: 'menu', label: '店舗メニュー' },
-];
-
-export const CHARACTER_POSES: { key: CharacterPose; label: string }[] = [
-  { key: 'stand', label: '1. 基本の立ち姿' },
-  { key: 'wave', label: '2. 手を振る' },
-  { key: 'guts', label: '3. ガッツポーズ' },
-  { key: 'bow', label: '4. お辞儀（感謝）' },
-  { key: 'point', label: '5. 横を指差し' },
-  { key: 'arms_crossed', label: '6. 腕組み（こだわり）' },
-  { key: 'clap', label: '7. 拍手（歓迎）' },
-  { key: 'jump', label: '8. ジャンプ（喜び）' },
-  { key: 'thumbs_up', label: '9. グッド（おすすめ）' },
-  { key: 'welcome', label: '10. ご案内ポーズ' },
+  placeholder: string;
+}[] = [
+  // 既存の5項目ベース
+  {
+    key: 'obsessive_detail',
+    label: '1. 細かすぎるこだわり',
+    placeholder: '例：スープの温度は72度で提供、出汁は毎朝5時から仕込んでいます',
+  },
+  {
+    key: 'hobby',
+    label: '2. 趣味・プライベート',
+    placeholder: '例：休日は釣りとキャンプに出かけています。気軽に話しかけてください',
+  },
+  {
+    key: 'proactive_voice_note',
+    label: '3. 初来店の方への先回り回答',
+    placeholder: '例：おひとり様大歓迎！予算の目安はランチ1,000円前後です',
+  },
+  {
+    key: 'unlucky_menu_comment',
+    label: '4. 不遇の逸品への嘆き',
+    placeholder: '例：実は原価ギリギリの「特製もつ煮」が一番自信作なのに注文が少なめです…',
+  },
+  {
+    key: 'owner_motto',
+    label: '5. お店のモットー・信条',
+    placeholder: '例：「今日来てよかった」と思ってもらえる温かい一杯を毎日作ること',
+  },
+  // ご指定の追加5項目
+  {
+    key: 'must_eat_dish',
+    label: '6. 店長のこれだけは食べてほしい一品',
+    placeholder: '例：創業以来継ぎ足しの秘伝ダレを使った「極上焼き鳥盛り合わせ」',
+  },
+  {
+    key: 'attention_point',
+    label: '7. お店のここに注目',
+    placeholder: '例：カウンター越しに見える炭火の焼き台と、特注の檜の一枚板',
+  },
+  {
+    key: 'interior_vibe',
+    label: '8. 店内の雰囲気',
+    placeholder: '例：ジャズが流れる落ち着いた木目調の空間。つい長居したくなる居心地です',
+  },
+  {
+    key: 'proud_staff',
+    label: '9. 自慢のスタッフたち',
+    placeholder: '例：とにかく笑顔と気配りが自慢！常連さんの名前と好みを覚えているスタッフも',
+  },
+  {
+    key: 'spent_money_on',
+    label: '10. ここにお金かけちゃいました',
+    placeholder: '例：実はトイレの照明と、座り心地抜群のオーダーメイドの椅子に奮発しました！',
+  },
+  // 人情味・ストーリーを深掘りする追加5項目
+  {
+    key: 'ingredient_source',
+    label: '11. 食材・仕入れへのこだわり',
+    placeholder: '例：毎朝地元の農家さんから直接届く新鮮な朝採れ野菜だけを使っています',
+  },
+  {
+    key: 'hidden_effort',
+    label: '12. 見えないところの裏作業',
+    placeholder: '例：仕込みだけで毎日4時間。お客様に見えない下処理に一番時間をかけています',
+  },
+  {
+    key: 'customer_moment',
+    label: '13. お客様に言われて嬉しかった一言',
+    placeholder: '例：「仕事で疲れた日にここに来るとホッとする」と言われたときが最高のご褒美です',
+  },
+  {
+    key: 'recommended_scene',
+    label: '14. こんな時にぜひ来てほしい',
+    placeholder: '例：仕事帰りのサクッと1杯や、週末の家族みんなでのちょっと贅沢な夜ごはんに',
+  },
+  {
+    key: 'message_to_first_timer',
+    label: '15. 初めて来る方へのメッセージ',
+    placeholder: '例：ドアを開けるのに少し迷ったら、まずは外から気軽に覗いてみてくださいね！',
+  },
 ];
