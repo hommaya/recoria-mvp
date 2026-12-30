@@ -236,11 +236,23 @@ function parseCodes(raw: string[] | string | null): string[] {
 function formatYearMonth(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '不明';
-  return `${d.getFullYear()}年${String(d.getMonth() + 1).padStart(2, '0')}月`; }  function formatFullDateTime(iso: string): string { const d = new Date(iso); if (Number.isNaN(d.getTime())) return '日時不明'; const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const day = String(d.getDate()).padStart(2, '0'); const hh = String(d.getHours()).padStart(2, '0'); const mm = String(d.getMinutes()).padStart(2, '0'); return `${y}年${m}月${day}日 ${hh}:${mm}`;
+  return `${d.getFullYear()}年${String(d.getMonth() + 1).padStart(2, '0')}月`;
+}
+
+function formatFullDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '日時不明';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}年${m}月${day}日 ${hh}:${mm}`;
 }
 
 function formatSignedPercent(diffPct: number): string {
-  if (diffPct > 0) return `+${diffPct}\%`; if (diffPct < 0) return `${diffPct}%`;
+  if (diffPct > 0) return `+${diffPct}%`;
+  if (diffPct < 0) return `${diffPct}%`;
   return '0%';
 }
 
@@ -403,7 +415,8 @@ function OwnerDashboardContent() {
         const mappedOptions =
           Array.isArray(cfg?.options) && cfg.options.length > 0
             ? cfg.options.map((o: any, idx: number) => ({
-                code: String(o.code ?? `opt_${idx}`), label: String(o.label ?? o.code ?? `項目${idx + 1}`),
+                code: String(o.code ?? `opt_${idx}`),
+                label: String(o.label ?? o.code ?? `項目${idx + 1}`),
               }))
             : meta.fallbackItems.map((label, idx) => ({
                 code: `step${st}_item_${idx + 1}`,
@@ -704,7 +717,14 @@ function OwnerDashboardContent() {
 
     try {
       const ext = file.name.split('.').pop() || 'jpg';
-      const filePath = `${shopId}/${Date.now()}.${ext}`;  const { error: uploadError } = await supabase.storage .from('shop-photos') .upload(filePath, file, { upsert: true });  if (uploadError) { setMessage(`写真アップロードエラー: ${uploadError.message}`);
+      const filePath = `${shopId}/${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`写真アップロードエラー: ${uploadError.message}`);
         return;
       }
 
@@ -734,7 +754,14 @@ function OwnerDashboardContent() {
 
     try {
       const ext = file.name.split('.').pop() || 'jpg';
-      const filePath = `${shopId}/owner-avatar-${Date.now()}.${ext}`;  const { error: uploadError } = await supabase.storage .from('shop-photos') .upload(filePath, file, { upsert: true });  if (uploadError) { setMessage(`店長顔写真アップロードエラー: ${uploadError.message}`);
+      const filePath = `${shopId}/owner-avatar-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`店長顔写真アップロードエラー: ${uploadError.message}`);
         return;
       }
 
@@ -774,7 +801,53 @@ function OwnerDashboardContent() {
         .upload(filePath, file, { upsert: true });
 
       if (uploadError) {
-        setMessage(`タブ別顔写真アップロードエラー: ${uploadError.message}`); return; }  const { data: publicUrlData } = supabase.storage .from('shop-photos') .getPublicUrl(filePath);  setForm((prev) => ({ ...prev, character_settings: { ...prev.character_settings, [tabKey]: { pose: prev.character_settings[tabKey]?.pose ?? 'stand', avatar_url: publicUrlData.publicUrl, }, }, })); setMessage( 'ページ別の顔写真をアップロードしました！「STEP 2を保存する」を押してください。' ); } finally { setUploadingAvatar(false); e.target.value = ''; } };  const handleEpisodePhotoUpload = async ( field: 'main_photo_url' \vert{} 'sub_photo_url', e: React.ChangeEvent<HTMLInputElement> ) => { const file = e.target.files?.[0]; if (!file \vert{}\vert{} !shopId) return;  setUploadingPhoto(true); setMessage(null);  try { const ext = file.name.split('.').pop() \vert{}\vert{} 'jpg'; const filePath = `${shopId}/episode-${field}-${Date.now()}.${ext}`;  const { error: uploadError } = await supabase.storage .from('shop-photos') .upload(filePath, file, { upsert: true });  if (uploadError) { setMessage(`エピソード写真アップロードエラー: ${uploadError.message}`);
+        setMessage(`タブ別顔写真アップロードエラー: ${uploadError.message}`);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('shop-photos')
+        .getPublicUrl(filePath);
+
+      setForm((prev) => ({
+        ...prev,
+        character_settings: {
+          ...prev.character_settings,
+          [tabKey]: {
+            pose: prev.character_settings[tabKey]?.pose ?? 'stand',
+            avatar_url: publicUrlData.publicUrl,
+          },
+        },
+      }));
+      setMessage(
+        'ページ別の顔写真をアップロードしました！「STEP 2を保存する」を押してください。'
+      );
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleEpisodePhotoUpload = async (
+    field: 'main_photo_url' | 'sub_photo_url',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !shopId) return;
+
+    setUploadingPhoto(true);
+    setMessage(null);
+
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const filePath = `${shopId}/episode-${field}-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('shop-photos')
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        setMessage(`エピソード写真アップロードエラー: ${uploadError.message}`);
         return;
       }
 
@@ -822,7 +895,31 @@ function OwnerDashboardContent() {
         .single();
 
       if (error) {
-        setMessage(`メニュー追加エラー: ${error.message}`); return; }  if (data) { setMenuItems((prev) => [...prev, data as MenuItemRow]); } setNewMenuName(''); setNewMenuPrice(''); setNewMenuDesc(''); setMessage('メニューを追加しました！'); } finally { setAddingMenu(false); } };  const handleDeleteMenuItem = async (itemId: string) => { setMessage(null); const { error } = await supabase .from('store_menu_items') .delete() .eq('id', itemId);  if (error) { setMessage(`削除エラー: ${error.message}`);
+        setMessage(`メニュー追加エラー: ${error.message}`);
+        return;
+      }
+
+      if (data) {
+        setMenuItems((prev) => [...prev, data as MenuItemRow]);
+      }
+      setNewMenuName('');
+      setNewMenuPrice('');
+      setNewMenuDesc('');
+      setMessage('メニューを追加しました！');
+    } finally {
+      setAddingMenu(false);
+    }
+  };
+
+  const handleDeleteMenuItem = async (itemId: string) => {
+    setMessage(null);
+    const { error } = await supabase
+      .from('store_menu_items')
+      .delete()
+      .eq('id', itemId);
+
+    if (error) {
+      setMessage(`削除エラー: ${error.message}`);
       return;
     }
     setMenuItems((prev) => prev.filter((item) => item.id !== itemId));
@@ -853,7 +950,111 @@ function OwnerDashboardContent() {
         .single();
 
       if (error) {
-        setMessage(`クーポン追加エラー: ${error.message}`); return; }  if (data) { setCoupons((prev) => [data as CouponItemRow, ...prev]); } setNewCouponTitle(''); setNewCouponBenefit(''); setNewCouponCondition(''); setNewCouponExpires(''); setMessage('クーポンを追加しました！クーポン一覧ページに反映されます。'); } finally { setAddingCoupon(false); } };  const handleToggleCouponActive = async (coupon: CouponItemRow) => { const nextActive = !coupon.is_active; const { error } = await supabase .from('shop_coupons') .update({ is_active: nextActive }) .eq('id', coupon.id);  if (!error) { setCoupons((prev) => prev.map((c) => c.id === coupon.id ? { ...c, is_active: nextActive } : c ) ); } };  const handleSaveAll = async (e: React.FormEvent) => { e.preventDefault(); if (!shopId) return; setSaving(true); setMessage(null);  const now = new Date().toISOString(); const areaDisplay = [basicForm.city, basicForm.station] .filter(Boolean) .join(' / ');  const storyPayload = { shop_id: shopId, owner_nickname: form.owner_nickname, owner_avatar_url: form.owner_avatar_url, character_settings: form.character_settings, episode_settings: form.episode_settings, commitment_settings: form.commitment_settings, obsessive_detail: form.commitment_settings.obsessive_detail?.text ?? form.obsessive_detail, hobby: form.commitment_settings.hobby?.text ?? form.hobby, founding_episode: form.episode_settings.section1_body \vert{}\vert{} form.founding_episode, failure_story: form.episode_settings.section2_body \vert{}\vert{} form.failure_story, unlucky_menu_comment: form.commitment_settings.unlucky_menu_comment?.text ?? form.unlucky_menu_comment, proactive_voice_note: form.commitment_settings.proactive_voice_note?.text ?? form.proactive_voice_note, is_published: form.is_published, updated_at: now, };  const [{ error: shopErr }, { error: storyErr }, { error: menuGuideErr }] = await Promise.all([ supabase .from('shops') .update({ name: basicForm.name.trim() \vert{}\vert{} '名称未設定店舗', prefecture: basicForm.prefecture \vert{}\vert{} '千葉県', region_group: basicForm.region_group \vert{}\vert{} 'katsunan', city: basicForm.city \vert{}\vert{} null, station: basicForm.station \vert{}\vert{} null, area: areaDisplay \vert{}\vert{} basicForm.city \vert{}\vert{} null, business_hours: basicForm.business_hours.trim() \vert{}\vert{} null, closed_days: basicForm.closed_days.trim() \vert{}\vert{} null, address: basicForm.address.trim() \vert{}\vert{} null, access_info: basicForm.access_info.trim() \vert{}\vert{} null, phone: basicForm.phone.trim() \vert{}\vert{} null, photo_url: basicForm.photo_url.trim() \vert{}\vert{} null, }) .eq('id', shopId), supabase .from('store_owner_stories') .upsert(storyPayload, { onConflict: 'shop_id' }), supabase.from('store_menu_guides').upsert( { shop_id: shopId, ...menuGuide, updated_at: now, }, { onConflict: 'shop_id' } ), ]);  setSaving(false);  if (shopErr \vert{}\vert{} storyErr \vert{}\vert{} menuGuideErr) { setMessage( `保存エラー: ${shopErr?.message || storyErr?.message || menuGuideErr?.message}`
+        setMessage(`クーポン追加エラー: ${error.message}`);
+        return;
+      }
+
+      if (data) {
+        setCoupons((prev) => [data as CouponItemRow, ...prev]);
+      }
+      setNewCouponTitle('');
+      setNewCouponBenefit('');
+      setNewCouponCondition('');
+      setNewCouponExpires('');
+      setMessage('クーポンを追加しました！クーポン一覧ページに反映されます。');
+    } finally {
+      setAddingCoupon(false);
+    }
+  };
+
+  const handleToggleCouponActive = async (coupon: CouponItemRow) => {
+    const nextActive = !coupon.is_active;
+    const { error } = await supabase
+      .from('shop_coupons')
+      .update({ is_active: nextActive })
+      .eq('id', coupon.id);
+
+    if (!error) {
+      setCoupons((prev) =>
+        prev.map((c) =>
+          c.id === coupon.id ? { ...c, is_active: nextActive } : c
+        )
+      );
+    }
+  };
+
+  const handleSaveAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shopId) return;
+    setSaving(true);
+    setMessage(null);
+
+    const now = new Date().toISOString();
+    const areaDisplay = [basicForm.city, basicForm.station]
+      .filter(Boolean)
+      .join(' / ');
+
+    const storyPayload = {
+      shop_id: shopId,
+      owner_nickname: form.owner_nickname,
+      owner_avatar_url: form.owner_avatar_url,
+      character_settings: form.character_settings,
+      episode_settings: form.episode_settings,
+      commitment_settings: form.commitment_settings,
+      obsessive_detail:
+        form.commitment_settings.obsessive_detail?.text ??
+        form.obsessive_detail,
+      hobby: form.commitment_settings.hobby?.text ?? form.hobby,
+      founding_episode:
+        form.episode_settings.section1_body || form.founding_episode,
+      failure_story: form.episode_settings.section2_body || form.failure_story,
+      unlucky_menu_comment:
+        form.commitment_settings.unlucky_menu_comment?.text ??
+        form.unlucky_menu_comment,
+      proactive_voice_note:
+        form.commitment_settings.proactive_voice_note?.text ??
+        form.proactive_voice_note,
+      is_published: form.is_published,
+      updated_at: now,
+    };
+
+    const [{ error: shopErr }, { error: storyErr }, { error: menuGuideErr }] =
+      await Promise.all([
+        supabase
+          .from('shops')
+          .update({
+            name: basicForm.name.trim() || '名称未設定店舗',
+            prefecture: basicForm.prefecture || '千葉県',
+            region_group: basicForm.region_group || 'katsunan',
+            city: basicForm.city || null,
+            station: basicForm.station || null,
+            area: areaDisplay || basicForm.city || null,
+            business_hours: basicForm.business_hours.trim() || null,
+            closed_days: basicForm.closed_days.trim() || null,
+            address: basicForm.address.trim() || null,
+            access_info: basicForm.access_info.trim() || null,
+            phone: basicForm.phone.trim() || null,
+            photo_url: basicForm.photo_url.trim() || null,
+          })
+          .eq('id', shopId),
+        supabase
+          .from('store_owner_stories')
+          .upsert(storyPayload, { onConflict: 'shop_id' }),
+        supabase.from('store_menu_guides').upsert(
+          {
+            shop_id: shopId,
+            ...menuGuide,
+            updated_at: now,
+          },
+          { onConflict: 'shop_id' }
+        ),
+      ]);
+
+    setSaving(false);
+
+    if (shopErr || storyErr || menuGuideErr) {
+      setMessage(
+        `保存エラー: ${shopErr?.message || storyErr?.message || menuGuideErr?.message}`
       );
     } else {
       setShops((prev) =>
@@ -1221,7 +1422,18 @@ function OwnerDashboardContent() {
         <button
           type="button"
           onClick={() => setActiveTab('info')}
-          className={`rounded-lg py-2 transition ${ activeTab === 'info' ? 'bg-[#244B3E] text-white' : 'text-slate-600 hover:bg-slate-100' }`} > 店舗情報 </button> <button type="button" onClick={() => setActiveTab('analytics')} className={`rounded-lg py-2 transition ${
+          className={`rounded-lg py-2 transition ${
+            activeTab === 'info'
+              ? 'bg-[#244B3E] text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          店舗情報
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={`rounded-lg py-2 transition ${
             activeTab === 'analytics'
               ? 'bg-[#244B3E] text-white'
               : 'text-slate-600 hover:bg-slate-100'
@@ -1498,7 +1710,157 @@ function OwnerDashboardContent() {
 
               {message && (
                 <p
-                  className={`rounded-lg p-3 text-sm font-medium ${ message.includes('エラー') ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-900 border border-emerald-200' }`} > {message} </p> )}  <button type="submit" disabled={saving} className="w-full rounded-lg bg-[#244B3E] py-3 text-sm font-bold text-white hover:bg-[#1C3A30] disabled:opacity-50" > {saving ? '保存中...' : 'STEP 1 必須ベース・ストーリーを保存する'} </button> </section>  <section className="rounded-xl border border-amber-200 bg-white p-4 space-y-4 shadow-sm"> <div className="flex flex-wrap items-center justify-between gap-2"> <div> <span className="rounded bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white"> STEP 2：後から追記でOK（来店率UP） </span> <h2 className="mt-1 font-bold text-lg text-slate-900"> メニュー・クーポン・店主ストーリー・攻略 </h2> </div> <button type="button" onClick={() => setShowEnrichmentSection((prev) => !prev)} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100" > {showEnrichmentSection ? '▲ 折りたたむ' : '▼ 魅力項目を開く'} </button> </div>  {showEnrichmentSection && ( <div className="space-y-6 pt-1"> <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4"> <div className="flex items-center justify-between"> <h3 className="font-bold text-sm text-slate-900"> 推し店主ストーリー投稿（後から1項目ずつでもOK） </h3> <label className="flex items-center gap-2 text-xs font-bold text-slate-700"> <input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked }) } /> 公開する </label> </div>  {/* 共通の店長顔写真 */} <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3"> <label className="block text-xs font-bold text-amber-950"> 共通の店長の顔写真（ページ別で未設定のときに使われます） </label> <div className="flex items-center gap-3"> <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white"> {form.owner_avatar_url ? ( <img src={form.owner_avatar_url} alt="店長の顔写真プレビュー" className="h-full w-full object-cover" /> ) : ( <div className="flex h-full w-full items-center justify-center text-xl"> 👨‍🍳 </div> )} </div> <div className="flex-1 space-y-1.5"> <div className="flex flex-wrap items-center gap-2"> <input type="file" accept="image/*" disabled={uploadingAvatar} onChange={(e) => void handleAvatarUpload(e)} className="text-xs text-slate-700" /> {form.owner_avatar_url && ( <button type="button" onClick={() => { setForm((prev) => ({ ...prev, owner_avatar_url: '', })); setMessage( '共通の顔写真を削除しました。「保存する」を押すと反映されます。' ); }} className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50" > 🗑️ 顔写真を削除 </button> )} </div> <input type="text" value={form.owner_avatar_url} onChange={(e) => setForm({ ...form, owner_avatar_url: e.target.value, }) } placeholder="顔写真URL（アップロードで自動入力）" className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs" /> </div> </div> </div>  {/* ページ（タブ）ごとのキャラクター態勢10種＆顔写真設定 */} <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3"> <p className="text-xs font-bold text-slate-900"> ページごとのキャラクター態勢（10種）・顔写真設定 </p> <p className="text-[11px] text-slate-500"> 丸みのある人間型キャラクターを、ページごとに1種類ずつ選べます。 </p> <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"> {CHARACTER_TABS.map((tab) => { const cfg = form.character_settings[tab.key]; const pose: CharacterPose = cfg?.pose ?? 'stand'; const avatarUrl = cfg?.avatar_url \vert{}\vert{} form.owner_avatar_url \vert{}\vert{} '';  return ( <div key={tab.key} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3" > <p className="text-xs font-bold text-[#244B3E]"> {tab.label} </p> <div className="flex items-center gap-3"> <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border bg-white p-1"> <OwnerCharacterSvg pose={pose} avatarUrl={avatarUrl \vert{}\vert{} null} sizeClass="h-16 w-14" label={`${tab.label}のキャラクター`}
+                  className={`rounded-lg p-3 text-sm font-medium ${
+                    message.includes('エラー')
+                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                      : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                  }`}
+                >
+                  {message}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full rounded-lg bg-[#244B3E] py-3 text-sm font-bold text-white hover:bg-[#1C3A30] disabled:opacity-50"
+              >
+                {saving
+                  ? '保存中...'
+                  : 'STEP 1 必須ベース・ストーリーを保存する'}
+              </button>
+            </section>
+
+            <section className="rounded-xl border border-amber-200 bg-white p-4 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="rounded bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    STEP 2：後から追記でOK（来店率UP）
+                  </span>
+                  <h2 className="mt-1 font-bold text-lg text-slate-900">
+                    メニュー・クーポン・店主ストーリー・攻略
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEnrichmentSection((prev) => !prev)}
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                >
+                  {showEnrichmentSection ? '▲ 折りたたむ' : '▼ 魅力項目を開く'}
+                </button>
+              </div>
+
+              {showEnrichmentSection && (
+                <div className="space-y-6 pt-1">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-sm text-slate-900">
+                        推し店主ストーリー投稿（後から1項目ずつでもOK）
+                      </h3>
+                      <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={form.is_published}
+                          onChange={(e) =>
+                            setForm({ ...form, is_published: e.target.checked })
+                          }
+                        />
+                        公開する
+                      </label>
+                    </div>
+
+                    {/* 共通の店長顔写真 */}
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+                      <label className="block text-xs font-bold text-amber-950">
+                        共通の店長の顔写真（ページ別で未設定のときに使われます）
+                      </label>
+                      <div className="flex items-center gap-3">
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border-2 border-[#B86B43] bg-white">
+                          {form.owner_avatar_url ? (
+                            <img
+                              src={form.owner_avatar_url}
+                              alt="店長の顔写真プレビュー"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xl">
+                              👨‍🍳
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingAvatar}
+                              onChange={(e) => void handleAvatarUpload(e)}
+                              className="text-xs text-slate-700"
+                            />
+                            {form.owner_avatar_url && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    owner_avatar_url: '',
+                                  }));
+                                  setMessage(
+                                    '共通の顔写真を削除しました。「保存する」を押すと反映されます。'
+                                  );
+                                }}
+                                className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                              >
+                                🗑️ 顔写真を削除
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={form.owner_avatar_url}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                owner_avatar_url: e.target.value,
+                              })
+                            }
+                            placeholder="顔写真URL（アップロードで自動入力）"
+                            className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* ページ（タブ）ごとのキャラクター態勢10種＆顔写真設定 */}
+                    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="text-xs font-bold text-slate-900">
+                        ページごとのキャラクター態勢（10種）・顔写真設定
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        丸みのある人間型キャラクターを、ページごとに1種類ずつ選べます。
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {CHARACTER_TABS.map((tab) => {
+                          const cfg = form.character_settings[tab.key];
+                          const pose: CharacterPose = cfg?.pose ?? 'stand';
+                          const avatarUrl =
+                            cfg?.avatar_url || form.owner_avatar_url || '';
+
+                          return (
+                            <div
+                              key={tab.key}
+                              className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                            >
+                              <p className="text-xs font-bold text-[#244B3E]">
+                                {tab.label}
+                              </p>
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg border bg-white p-1">
+                                  <OwnerCharacterSvg
+                                    pose={pose}
+                                    avatarUrl={avatarUrl || null}
+                                    sizeClass="h-16 w-14"
+                                    label={`${tab.label}のキャラクター`}
                                   />
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-2">
@@ -2156,7 +2518,37 @@ function OwnerDashboardContent() {
                       >
                         <span className="truncate font-bold text-slate-900">
                           {item.name}
-                          {item.price ? `（${item.price}）` : ''} </span> <button type="button" onClick={() => void handleDeleteMenuItem(item.id)} className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50" > 削除 </button> </li> ))} </ul> )} </div>  <div className="space-y-2"> <h3 className="text-xs font-extrabold text-slate-700"> ドリンク（{drinkItems.length}件） </h3> {drinkItems.length === 0 ? ( <p className="text-xs text-slate-400">未登録</p> ) : ( <ul className="space-y-1.5"> {drinkItems.map((item) => ( <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs" > <span className="truncate font-bold text-slate-900"> {item.name} {item.price ? `（${item.price}）` : ''}
+                          {item.price ? `（${item.price}）` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMenuItem(item.id)}
+                          className="shrink-0 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                        >
+                          削除
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-extrabold text-slate-700">
+                  ドリンク（{drinkItems.length}件）
+                </h3>
+                {drinkItems.length === 0 ? (
+                  <p className="text-xs text-slate-400">未登録</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {drinkItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <span className="truncate font-bold text-slate-900">
+                          {item.name}
+                          {item.price ? `（${item.price}）` : ''}
                         </span>
                         <button
                           type="button"
@@ -2249,7 +2641,82 @@ function OwnerDashboardContent() {
                     <button
                       type="button"
                       onClick={() => void handleToggleCouponActive(c)}
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${ c.is_active ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-600' }`} > {c.is_active ? '公開中' : '停止中'} </button> </li> ))} </ul> )} </section> </div> )}  {activeTab === 'analytics' && ( <div className="space-y-6"> <section className="grid grid-cols-3 gap-3"> <div className="rounded-xl border bg-white p-3 text-center shadow-sm"> <p className="text-[11px] font-bold text-slate-500">累計回答数</p> <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums"> {analytics.totalVotes} </p> </div> <div className="rounded-xl border bg-white p-3 text-center shadow-sm"> <p className="text-[11px] font-bold text-slate-500"> 入店経験あり </p> <p className="mt-1 text-2xl font-black text-emerald-800 tabular-nums"> {analytics.visitedCount} </p> </div> <div className="rounded-xl border bg-white p-3 text-center shadow-sm"> <p className="text-[11px] font-bold text-slate-500">未入店</p> <p className="mt-1 text-2xl font-black text-amber-700 tabular-nums"> {analytics.unvisitedCount} </p> </div> </section>  <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-sm"> <div className="flex items-center justify-between"> <h2 className="font-bold text-sm text-slate-900"> Q2：どのくらい知っていましたか？ </h2> <span className="text-[11px] text-slate-500"> 前回比（＋緑色 / －赤色） </span> </div> <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"> {analytics.recognitionStats.map((item) => ( <div key={item.key} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5" > <div className="flex items-center justify-between gap-2 text-xs"> <span className="font-bold text-slate-900"> {item.label} </span> <span className={signedColorClass(item.diffPct)}> {formatSignedPercent(item.diffPct)} </span> </div> <div className="flex items-baseline justify-between text-xs tabular-nums"> <span className="text-lg font-black text-[#244B3E]"> {item.count}件 </span> <span className="font-bold text-slate-600"> {item.pct}\% </span> </div> <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/70"> <div className="h-full rounded-full bg-[#244B3E]" style={{ width: `${item.pct}%` }}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        c.is_active
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {c.is_active ? '公開中' : '停止中'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          <section className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">累計回答数</p>
+              <p className="mt-1 text-2xl font-black text-slate-900 tabular-nums">
+                {analytics.totalVotes}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">
+                入店経験あり
+              </p>
+              <p className="mt-1 text-2xl font-black text-emerald-800 tabular-nums">
+                {analytics.visitedCount}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-white p-3 text-center shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500">未入店</p>
+              <p className="mt-1 text-2xl font-black text-amber-700 tabular-nums">
+                {analytics.unvisitedCount}
+              </p>
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900">
+                Q2：どのくらい知っていましたか？
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                前回比（＋緑色 / －赤色）
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {analytics.recognitionStats.map((item) => (
+                <div
+                  key={item.key}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-900">
+                      {item.label}
+                    </span>
+                    <span className={signedColorClass(item.diffPct)}>
+                      {formatSignedPercent(item.diffPct)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs tabular-nums">
+                    <span className="text-lg font-black text-[#244B3E]">
+                      {item.count}件
+                    </span>
+                    <span className="font-bold text-slate-600">
+                      {item.pct}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/70">
+                    <div
+                      className="h-full rounded-full bg-[#244B3E]"
+                      style={{ width: `${item.pct}%` }}
                     />
                   </div>
                 </div>
@@ -2366,7 +2833,43 @@ function OwnerDashboardContent() {
                     <div className="h-2.5 w-full overflow-hidden rounded-full bg-amber-50">
                       <div
                         className="h-full rounded-full bg-[#B86B43]"
-                        style={{ width: `${pct}\%` }} /> </div> </div> ); })} </div> </section>  <section className="rounded-xl border border-emerald-200/80 bg-white p-4 space-y-3 shadow-sm"> <div className="flex items-center justify-between"> <h2 className="font-bold text-sm text-slate-900"> 入店経験ありユーザーの気になる点（リピート課題） </h2> <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E] tabular-nums"> 入店経験あり {analytics.visitedCount}件 </span> </div> <div className="space-y-2.5"> {Object.entries(BARRIER_LABELS).map(([key, label]) => { const count = analytics.visitedBarrierCounts[key] ?? 0; const pct = analytics.visitedCount > 0 ? Math.round((count / analytics.visitedCount) * 100) : 0; return ( <div key={key} className="space-y-1 text-xs"> <div className="flex justify-between"> <span className="font-medium text-slate-800">{label}</span> <span className="font-bold text-[#244B3E] tabular-nums"> {count}件（{pct}\%） </span> </div> <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDF2EF]"> <div className="h-full rounded-full bg-[#244B3E]" style={{ width: `${pct}%` }}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-emerald-200/80 bg-white p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-sm text-slate-900">
+                入店経験ありユーザーの気になる点（リピート課題）
+              </h2>
+              <span className="rounded-full bg-[#EDF2EF] px-2.5 py-0.5 text-[11px] font-bold text-[#244B3E] tabular-nums">
+                入店経験あり {analytics.visitedCount}件
+              </span>
+            </div>
+            <div className="space-y-2.5">
+              {Object.entries(BARRIER_LABELS).map(([key, label]) => {
+                const count = analytics.visitedBarrierCounts[key] ?? 0;
+                const pct =
+                  analytics.visitedCount > 0
+                    ? Math.round((count / analytics.visitedCount) * 100)
+                    : 0;
+                return (
+                  <div key={key} className="space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="font-medium text-slate-800">{label}</span>
+                      <span className="font-bold text-[#244B3E] tabular-nums">
+                        {count}件（{pct}%）
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EDF2EF]">
+                      <div
+                        className="h-full rounded-full bg-[#244B3E]"
+                        style={{ width: `${pct}%` }}
                       />
                     </div>
                   </div>
@@ -2410,7 +2913,7 @@ function OwnerDashboardContent() {
                             : 'bg-amber-100 text-amber-900'
                         }`}
                       >
-                        {row.diff > 0 ? `+${row.diff}\%` : `${row.diff}%`}
+                        {row.diff > 0 ? `+${row.diff}%` : `${row.diff}%`}
                       </span>
                     </div>
                   </div>
@@ -2499,7 +3002,46 @@ function OwnerDashboardContent() {
                                 }));
                               }
                             }}
-                            className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${ isGraphOpen ? 'bg-[#244B3E] text-white' : 'border border-[#244B3E] bg-white text-[#244B3E] hover:bg-[#EDF2EF]' }`} > {isGraphOpen ? 'グラフを閉じる' : 'グラフ表示'} </button> </div> </div>  <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2"> <p className="text-xs font-bold text-slate-900"> 設問：{qInfo.question} </p> {qInfo.subtitle && qInfo.subtitle !== qInfo.question && ( <p className="mt-0.5 text-[11px] text-slate-500"> {qInfo.subtitle} </p> )} </div>  <div className="space-y-1.5 pt-0.5"> <p className="text-[10px] font-bold text-slate-500"> チェック観点・選択肢（クリックするとその設問をグラフ対象に選択） </p> <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2"> {qInfo.options.map((opt) => { const matchedCount = (st.codes[opt.code] ?? 0) + (st.codes[opt.label] ?? 0); const pct = st.count > 0 ? Math.round((matchedCount / st.count) * 100) : 0; const isSelected = activeQuestion === opt.label; return ( <button key={`${stNum}-${opt.code}-${opt.label}`}
+                            className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${
+                              isGraphOpen
+                                ? 'bg-[#244B3E] text-white'
+                                : 'border border-[#244B3E] bg-white text-[#244B3E] hover:bg-[#EDF2EF]'
+                            }`}
+                          >
+                            {isGraphOpen ? 'グラフを閉じる' : 'グラフ表示'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2">
+                        <p className="text-xs font-bold text-slate-900">
+                          設問：{qInfo.question}
+                        </p>
+                        {qInfo.subtitle &&
+                          qInfo.subtitle !== qInfo.question && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {qInfo.subtitle}
+                            </p>
+                          )}
+                      </div>
+
+                      <div className="space-y-1.5 pt-0.5">
+                        <p className="text-[10px] font-bold text-slate-500">
+                          チェック観点・選択肢（クリックするとその設問をグラフ対象に選択）
+                        </p>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {qInfo.options.map((opt) => {
+                            const matchedCount =
+                              (st.codes[opt.code] ?? 0) +
+                              (st.codes[opt.label] ?? 0);
+                            const pct =
+                              st.count > 0
+                                ? Math.round((matchedCount / st.count) * 100)
+                                : 0;
+                            const isSelected = activeQuestion === opt.label;
+                            return (
+                              <button
+                                key={`${stNum}-${opt.code}-${opt.label}`}
                                 type="button"
                                 onClick={() => {
                                   setOpenGraphStage(stNum);
@@ -2511,4 +3053,320 @@ function OwnerDashboardContent() {
                                 className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-[11px] transition ${
                                   isSelected
                                     ? 'border-[#244B3E] bg-[#EDF2EF] font-bold text-[#244B3E]'
-                                    : 'border-slate-200 bg-white text-slate-800 hover:
+                                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#244B3E]/50'
+                                }`}
+                              >
+                                <span className="truncate">・{opt.label}</span>
+                                <span className="ml-2 shrink-0 font-bold text-[#244B3E] tabular-nums">
+                                  {matchedCount}件（{pct}%）
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {isGraphOpen && trend && (
+                        <div className="mt-2 space-y-3 rounded-xl border border-[#C9D6CE] bg-white p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <div className="space-y-1">
+                              <p className="text-xs font-extrabold text-[#244B3E]">
+                                {qInfo.title} — 設問別 折れ線グラフ
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="text-[11px] font-bold text-slate-600">
+                                  設問を選択：
+                                </label>
+                                <select
+                                  value={activeQuestion}
+                                  onChange={(e) =>
+                                    setSelectedQuestionByStage((prev) => ({
+                                      ...prev,
+                                      [stNum]: e.target.value,
+                                    }))
+                                  }
+                                  className="rounded-lg border bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-900"
+                                >
+                                  <option value="__ALL__">
+                                    ステップ全体の設問（すべて）
+                                  </option>
+                                  {qInfo.options.map((opt) => (
+                                    <option key={opt.label} value={opt.label}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="text-right text-xs tabular-nums">
+                              <p className="text-[11px] text-slate-500">
+                                前回比較（％推移）
+                              </p>
+                              <p
+                                className={`text-sm ${signedColorClass(
+                                  trend.latestDiffPct
+                                )}`}
+                              >
+                                {formatSignedPercent(trend.latestDiffPct)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                累計回数
+                              </p>
+                              <p className="text-sm font-black text-slate-900">
+                                {trend.totalCycles}回
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                累計回答数
+                              </p>
+                              <p className="text-sm font-black text-[#244B3E]">
+                                {trend.totalMatched}件
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-2 border">
+                              <p className="text-[10px] text-slate-500">
+                                前回比
+                              </p>
+                              <p
+                                className={`text-sm ${signedColorClass(
+                                  trend.latestDiffPct
+                                )}`}
+                              >
+                                {formatSignedPercent(trend.latestDiffPct)}
+                              </p>
+                            </div>
+                          </div>
+
+                          {series.length === 0 ? (
+                            <p className="py-6 text-center text-xs text-slate-400">
+                              このステップ・設問の月別データはまだありません。
+                            </p>
+                          ) : (
+                            <>
+                              <div className="overflow-x-auto">
+                                <svg
+                                  viewBox={`0 0 ${chartW} ${chartH}`}
+                                  className="h-auto w-full min-w-[300px]"
+                                >
+                                  {[0, 0.5, 1].map((ratio) => {
+                                    const y = pT + iH - ratio * iH;
+                                    const val = Math.round(maxRate * ratio);
+                                    return (
+                                      <g key={ratio}>
+                                        <line
+                                          x1={pL}
+                                          x2={chartW - pR}
+                                          y1={y}
+                                          y2={y}
+                                          stroke="#E6E1D6"
+                                          strokeDasharray="3 3"
+                                        />
+                                        <text
+                                          x={pL - 6}
+                                          y={y + 4}
+                                          textAnchor="end"
+                                          fontSize="10"
+                                          fill="#6B6A64"
+                                        >
+                                          {val}%
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+
+                                  <polyline
+                                    fill="none"
+                                    stroke="#244B3E"
+                                    strokeWidth="2.5"
+                                    points={polylinePts}
+                                  />
+
+                                  {series.map((pt, i) => {
+                                    const x = getPtX(i);
+                                    const y = getPtY(pt.ratePct);
+                                    return (
+                                      <g key={pt.sortKey}>
+                                        <circle
+                                          cx={x}
+                                          cy={y}
+                                          r="4"
+                                          fill="#244B3E"
+                                        />
+                                        <text
+                                          x={x}
+                                          y={y - 8}
+                                          textAnchor="middle"
+                                          fontSize="10"
+                                          fontWeight="bold"
+                                          fill={
+                                            pt.diffPct > 0
+                                              ? '#047857'
+                                              : pt.diffPct < 0
+                                                ? '#E11D48'
+                                                : '#244B3E'
+                                          }
+                                        >
+                                          {pt.ratePct}%
+                                          {pt.hasPrev
+                                            ? `(${formatSignedPercent(pt.diffPct)})`
+                                            : ''}
+                                        </text>
+                                        <text
+                                          x={x}
+                                          y={chartH - 10}
+                                          textAnchor="middle"
+                                          fontSize="10"
+                                          fill="#2B2B28"
+                                        >
+                                          {pt.month}
+                                        </text>
+                                      </g>
+                                    );
+                                  })}
+                                </svg>
+                              </div>
+
+                              <div className="overflow-x-auto rounded-lg border">
+                                <table className="w-full text-left text-xs">
+                                  <thead className="bg-slate-50 text-[11px] text-slate-600">
+                                    <tr>
+                                      <th className="px-2.5 py-1.5">年月</th>
+                                      <th className="px-2.5 py-1.5">累計回数</th>
+                                      <th className="px-2.5 py-1.5">累計回答数</th>
+                                      <th className="px-2.5 py-1.5">割合</th>
+                                      <th className="px-2.5 py-1.5">前回比</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                                    {series.map((pt) => (
+                                      <tr key={pt.sortKey}>
+                                        <td className="px-2.5 py-1.5 font-bold">
+                                          {pt.month}
+                                        </td>
+                                        <td className="px-2.5 py-1.5">
+                                          {pt.cumulativeCycles}回
+                                        </td>
+                                        <td className="px-2.5 py-1.5 font-bold text-[#244B3E]">
+                                          {pt.cumulativeCount}件
+                                        </td>
+                                        <td className="px-2.5 py-1.5">
+                                          {pt.ratePct}%
+                                        </td>
+                                        <td
+                                          className={`px-2.5 py-1.5 ${signedColorClass(
+                                            pt.diffPct
+                                          )}`}
+                                        >
+                                          {pt.hasPrev
+                                            ? formatSignedPercent(pt.diffPct)
+                                            : '—'}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </>
+                          )}
+
+                          <div className="space-y-1.5 pt-1">
+                            <p className="text-[11px] font-bold text-slate-700">
+                              ステップ詳細回答ログ（{trend.rows.length}件）
+                            </p>
+                            {trend.rows.length === 0 ? (
+                              <p className="rounded border bg-slate-50 p-2.5 text-center text-[11px] text-slate-400">
+                                詳細回答データはありません。
+                              </p>
+                            ) : (
+                              <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                                {trend.rows.map((r) => {
+                                  const codes = parseCodes(r.selected_codes);
+                                  return (
+                                    <div
+                                      key={r.id}
+                                      className="rounded border bg-slate-50 p-2 text-[11px]"
+                                    >
+                                      <div className="flex items-center justify-between text-slate-500 tabular-nums">
+                                        <span>{formatYearMonth(r.created_at)}</span>
+                                        <span>{formatFullDateTime(r.created_at)}</span>
+                                      </div>
+                                      <div className="mt-1 flex flex-wrap gap-1">
+                                        {codes.map((c, idx) => (
+                                          <span
+                                            key={`${r.id}-${idx}`}
+                                            className="rounded-full bg-white border px-2 py-0.5 font-medium text-slate-800"
+                                          >
+                                            {c}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                「全設問を表示」を押すと、STEP 1〜6のすべての設問と各ステップの「グラフ表示」ボタンが表示されます。
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border bg-white p-4 space-y-3 shadow-sm">
+            <h2 className="font-bold text-sm text-slate-900">
+              好きなメニュー投票ランキング
+            </h2>
+            {analytics.rankedMenus.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                「店舗情報」タブでメニューを登録すると集計されます。
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {analytics.rankedMenus.map((m, idx) => (
+                  <li
+                    key={m.id}
+                    className="flex items-center justify-between rounded-lg border bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <span className="font-bold text-slate-900">
+                      {idx + 1}位：{m.menu_type === 'food' ? '料理' : 'ドリンク'}{' '}
+                      {m.name}
+                    </span>
+                    <span className="rounded-full bg-emerald-900 px-2.5 py-0.5 font-bold text-white tabular-nums">
+                      ♥ {m.votes}票
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function OwnerDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="py-12 text-center text-sm text-slate-500">読み込み中...</p>
+      }
+    >
+      <OwnerDashboardContent />
+    </Suspense>
+  );
+}
